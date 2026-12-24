@@ -1,0 +1,8 @@
+node_modules/
+dist/
+__pycache__/
+.DS_Store
+# build.py 會重新產生
+*.blend
+*.blend1
+renders/

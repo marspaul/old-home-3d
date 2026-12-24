@@ -1,0 +1,52 @@
+:root {
+  --navy: #26357f;
+  --board: #f3f0e6;
+  --ink: #23262e;
+  --teal: #2f7d6c;
+  --panel: rgb(243 240 230 / .92);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #b9c9d6; }
+body { font: 500 15px/1.4 "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; color: var(--ink); }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#scene:active { cursor: grabbing; }
+
+/* 仿騎樓柱子上那塊白底藍字直招 */
+.pillar-sign {
+  position: fixed; top: max(20px, env(safe-area-inset-top)); left: max(20px, env(safe-area-inset-left));
+  margin: 0; padding: 14px 9px; writing-mode: vertical-rl;
+  font: 700 27px/1 "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; letter-spacing: .14em;
+  color: var(--navy); background: var(--board); pointer-events: none;
+  box-shadow: 0 1px 0 #fff inset, 0 6px 18px rgb(20 24 40 / .22);
+}
+.hint {
+  position: fixed; left: 50%; top: max(20px, env(safe-area-inset-top)); transform: translateX(-50%);
+  margin: 0; padding: 8px 14px; max-width: min(70vw, 460px); text-align: center; text-wrap: balance;
+  color: #fff; background: rgb(25 29 44 / .78); border-radius: 4px;
+  opacity: 0; transition: opacity .3s; pointer-events: none;
+}
+.hint.on { opacity: 1; }
+.panel {
+  position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: max-content; max-width: calc(100vw - 24px);
+}
+.group { display: flex; background: var(--panel); border-radius: 5px; padding: 3px; box-shadow: 0 6px 18px rgb(20 24 40 / .2); }
+button {
+  appearance: none; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap;
+  min-height: 40px; padding: 0 13px; border-radius: 3px; cursor: pointer;
+}
+button:hover { background: rgb(38 53 127 / .1); }
+button[aria-pressed="true"] { background: var(--navy); color: #fff; }
+button:focus-visible { outline: 3px solid var(--teal); outline-offset: 1px; }
+.loading { position: fixed; inset: 0; display: grid; place-items: center; background: #b9c9d6; font-size: 17px; transition: opacity .5s; }
+.loading.done { opacity: 0; pointer-events: none; }
+
+@media (max-width: 720px) {
+  body { font-size: 14px; }
+  .pillar-sign { font-size: 20px; padding: 10px 7px; top: 12px; left: 12px; }
+  .panel { gap: 6px; }
+  .group { max-width: 100%; overflow-x: auto; }
+  button { padding: 0 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .hint, .loading { transition: none; } }

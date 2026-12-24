@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>三原西藥房｜老家街角模型</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%2326357f'/><path d='M8 9h16M10 16h12M7 23h18' stroke='white' stroke-width='3'/></svg>">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body data-time="day" data-era="now">
+<canvas id="scene" aria-label="老家街角的 3D 模型"></canvas>
+<h1 class="pillar-sign">三原西藥房</h1>
+<p id="hint" class="hint" role="status"></p>
+<nav class="panel" aria-label="模型控制">
+  <div class="group" role="group" aria-label="年份">
+    <button data-era="2009" aria-pressed="false">2009</button>
+    <button data-era="2016" aria-pressed="false">2016</button>
+    <button data-era="now" aria-pressed="true">現在</button>
+  </div>
+  <div class="group" role="group" aria-label="時間">
+    <button data-time="day" aria-pressed="true">白天</button>
+    <button data-time="dusk" aria-pressed="false">黃昏</button>
+    <button data-time="night" aria-pressed="false">夜晚</button>
+  </div>
+  <div class="group" role="group" aria-label="視角">
+    <button data-view="overview" aria-pressed="true">全景</button>
+    <button data-view="front" aria-pressed="false">門口</button>
+    <button data-view="balcony" aria-pressed="false">陽台</button>
+    <button data-view="roof" aria-pressed="false">頂樓</button>
+    <button data-view="corner" aria-pressed="false">路口</button>
+    <button data-view="walk" aria-pressed="false">走在街上</button>
+  </div>
+</nav>
+<div id="loading" class="loading"><span id="progress">載入模型中</span></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
