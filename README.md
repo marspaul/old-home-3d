@@ -1,6 +1,6 @@
 # 老家 3D
 
-用 Blender 建模、Three.js 顯示的老家街角，有 2009、2016、現在三個年份。
+用 Blender 建模、Three.js 顯示的老家街角，有 2009、2016、現在三個年份。外圍是以老家為中心 6 公里見方的彰化市區和八卦山，看得到山上的八卦山大佛。
 
 ## 在電腦上看
 
@@ -10,7 +10,7 @@ npm install
 npm run dev -- --port 5180
 ```
 
-打開 http://localhost:5180/ 。網址加 `#2009` 或 `#2016` 會直接開那一年。
+打開 http://localhost:5180/ 。網址加 `#2009` 或 `#2016` 會直接開那一年。「望大佛」是站在頂樓樓梯間往南看大佛，「鳥瞰」看整個遠景。
 
 ## 改模型
 
@@ -23,6 +23,17 @@ cd blender
 
 會重新產生 `web/public/model/*.glb` 和 `blender/old_home.blend`（後者不進版控）。
 
+遠景（地形、外圍建築、道路、大佛）另外產生，不需要重跑上面那個：
+
+```bash
+cd blender
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python region.py
+cd ../web
+npm run far      # 用 meshopt 壓縮成 web/public/model/far.glb
+```
+
+遠景資料已經抓好放在 `data/terrain.npz`、`data/region.json`。要更新的話用一般 Python 跑 `python3 data/fetch_region.py`（需要 numpy、pillow、pyarrow、requests）。
+
 | 檔案 | 內容 |
 |---|---|
 | `blender/home.py` | 老家本體 |
@@ -33,6 +44,7 @@ cd blender
 | `blender/lane.py`、`lane_west.py`、`lot.py`、`south_end.py` | 巷子、空地和南側 |
 | `blender/cars.py`、`props.py` | 車子、機車、路燈、電桿 |
 | `blender/dogs.py`、`dogs_grid.py` | 門口的三隻狗，和牠們能走的範圍 |
+| `blender/region.py` | 遠景：地形、外圍建築、道路、八卦山大佛 |
 | `blender/materials.py`、`textures.py` | 顏色和自己畫的貼圖 |
 
 模型按年份拆檔：`base` 三年共用，`y09`、`y16`、`y24` 是單一年份，`y09_16`、`y16_24` 是跨兩個年份都有的東西。
@@ -48,6 +60,9 @@ cd blender
 ## 資料來源
 
 - 房屋輪廓和道路：© OpenStreetMap contributors（ODbL），存在 `data/osm.json`
+- 遠景的建築、道路、鐵路：© Overture Maps Foundation（ODbL，含 OpenStreetMap contributors 的資料），2026-12-16 版，存在 `data/region.json`。外圍的樓高大多是依面積隨機估的
+- 遠景地形：AWS Terrain Tiles（Mapzen terrarium，台灣一帶是約 30 公尺解析度的 SRTM），存在 `data/terrain.npz`
+- 八卦山大佛位置：交通部觀光署景點資料（24.078487, 120.54882）。造型是簡化的，高度照觀光署「自蓮花座至佛身，計有七丈二尺高」做成約 22 公尺，顏色照整修後報導的黑紅色、金色蓮座；朝西是推測的
 - 外觀參考 Google 街景 2009、2016/8、2024/2 的影像，沒有使用街景圖片當貼圖
 - 屋後、室內和中山路兩旁的樓高、外牆是推測的
 - 騎車版的路面、牆面材質：Poly Haven、ambientCG（CC0）；路人和騎士：MakeHuman（CC0）。原始檔放在 `cc0/`，不進版控；店面、窗內擺設、路面補丁和人孔蓋是隨機產生的

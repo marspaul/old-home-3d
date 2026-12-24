@@ -5,6 +5,7 @@ __pycache__/
 # build.py 會重新產生
 *.blend
 *.blend1
+blender/far_raw.glb
 renders/
 # 影片畫格和下載來的原始資料太大，也可以重新產生
 film/frames_*/

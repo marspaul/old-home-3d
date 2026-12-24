@@ -1,9 +1,10 @@
 import {
-  ACESFilmicToneMapping, BackSide, Color, DirectionalLight, MathUtils, Mesh, PCFShadowMap, PerspectiveCamera,
+  ACESFilmicToneMapping, BackSide, Color, DirectionalLight, Fog, MathUtils, Mesh, PCFShadowMap, PerspectiveCamera,
   PMREMGenerator, PointLight, Raycaster, Scene, ShaderMaterial, SphereGeometry, SpotLight, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { load_dogs } from './dogs.js';
 import { create_post } from './post.js';
 import { TIMES } from './times.js';
@@ -18,12 +19,17 @@ renderer.shadowMap.type = PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 
 const scene = new Scene();
-const camera = new PerspectiveCamera(32, 1, 0.3, 420);
+// 遠景地形是 6 公里見方，far 要拉到看得到對角
+const camera = new PerspectiveCamera(32, 1, 0.3, 9000);
 const controls = new OrbitControls(camera, canvas);
-Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, minDistance: 5, maxDistance: 190, maxPolarAngle: 1.53, zoomToCursor: true });
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, minDistance: 5, maxDistance: 3200, maxPolarAngle: 1.53, zoomToCursor: true });
+// 遠處的城市和山淡進天色裡
+scene.fog = new Fog('#d5e0e4', 900, 8500);
 
 // 建模時 Z 朝上，網頁是 Y 朝上
 const at = (x, y, z) => new Vector3(x, z, -y);
+// 八卦山大佛在老家座標的位置（blender/region.py 印出的 BUDDHA_XY、BUDDHA_Z），看大佛時對準佛身中段
+const BUDDHA = at(-204.5, -551.5, 61.3 + 11);
 const VIEWS = {
   overview: { pos: at(-55, 57, 54), target: at(5, -3, 2), pull: true, hint: '拖曳旋轉，滾輪或雙指縮放' },
   // 避開中正路上兩支號誌，不然會被燈桿擋住
@@ -33,9 +39,13 @@ const VIEWS = {
   // 跟街景原圖同一個站位
   corner: { pos: at(-18.8, 8.55, 2.5), target: at(2, -3.2, 5.6), fov: 56 },
   walk: { pos: at(-5, 9.2, 1.62), target: at(2.2, -1, 4.2), walk: true, hint: '拖曳轉頭，點地面走過去，也可以用 W A S D' },
+  // 站在頂樓樓梯間上面往南看，八卦山大佛在約 590 公尺外的山頂
+  buddha: { pos: at(3.0, -11.0, 18.0), target: BUDDHA, fov: 14, tele: true, sharp: true, hint: '從頂樓往南看，八卦山大佛在約 590 公尺外的山上' },
+  region: { pos: at(260, 640, 420), target: at(-95, -270, 20), fov: 34, pull: true, hint: '老家在下方，八卦山大佛在山坡上，可以拖曳和縮放' },
 };
 
-const sky = new Mesh(new SphereGeometry(300, 32, 20), new ShaderMaterial({
+// 天空球要比所有遠景都遠，不然景深和 AO 讀到的深度會停在天空上
+const sky = new Mesh(new SphereGeometry(8600, 32, 20), new ShaderMaterial({
   side: BackSide, depthWrite: false,
   uniforms: { top: { value: new Color() }, mid: { value: new Color() }, low: { value: new Color() } },
   vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -108,6 +118,7 @@ const GLOW = {
 function apply_light(p) {
   state.light = p;
   for (const k of ['top', 'mid', 'low']) sky.material.uniforms[k].value.copy(p[k]);
+  scene.fog.color.copy(p.low).lerp(p.mid, 0.35);
   sun.position.copy(sun.target.position).addScaledVector(p.sun, 190);
   sun.color.copy(p.sunColor);
   sun.intensity = p.sunPower;
@@ -139,7 +150,7 @@ function build_env(name) {
   const s = new Scene();
   s.add(sky);
   const gen = new PMREMGenerator(renderer);
-  envs[name] = gen.fromScene(s, 0, 1, 400).texture;
+  envs[name] = gen.fromScene(s, 0, 1, 9000).texture;
   gen.dispose();
   scene.add(sky);
 }
@@ -164,7 +175,7 @@ function show_era(name) {
   const { files: wanted, wall } = ERAS[name];
   solids = [...files.base.solids];
   for (const [file, { group, solids: list }] of Object.entries(files)) {
-    if (file === 'base') continue;
+    if (file === 'base' || file === 'far') continue;
     group.visible = wanted.includes(file);
     if (group.visible) solids.push(...list);
   }
@@ -218,7 +229,7 @@ function fit(v) {
 
 function fit_fov(v) {
   const fov = v.fov ?? (v.walk ? 58 : 32);
-  if (v.pull) return fov;
+  if (v.pull || v.tele) return fov;
   return Math.max(fov, Math.min(74, 2 * MathUtils.radToDeg(Math.atan(0.32 / camera.aspect))));
 }
 
@@ -381,13 +392,23 @@ function resize() {
   redraw();
 }
 
+/** 鏡頭越高，近裁切面越遠，遠處的深度才夠精確、不會閃 */
+function fit_near() {
+  const near = MathUtils.clamp(camera.position.y * 0.02, 0.3, 30);
+  if (Math.abs(near - camera.near) > camera.near * 0.05) {
+    camera.near = near;
+    camera.updateProjectionMatrix();
+  }
+}
+
 function draw() {
-  const walk = VIEWS[state.view].walk;
+  const v = VIEWS[state.view];
   const focus = camera.position.distanceTo(controls.target);
   sky.position.copy(camera.position);
+  fit_near();
   post.render({
     focus, range: 6 + focus * 0.08,
-    blur: walk ? 0 : MathUtils.clamp(focus / 16, 1.2, 5),
+    blur: v.walk || (v.sharp && !tween) ? 0 : MathUtils.clamp(focus / 16, 1.2, 5),
     bloom_strength: state.light.bloom,
   });
 }
@@ -421,6 +442,7 @@ document.querySelectorAll('button[data-era]').forEach((b) => b.addEventListener(
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { walk_to = null; go(b.dataset.view); b.blur(); }));
 
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
 
 function fetch_file(name, on_progress) {
   loading[name] ??= loader.loadAsync(`${import.meta.env.BASE_URL}model/${name}.glb`, on_progress).then((gltf) => add_file(name, gltf.scene)).catch((err) => {
@@ -454,13 +476,16 @@ function add_file(name, group) {
     }
     if (!o.isMesh) return;
     const mat = o.name.split('__')[1];
+    // 遠景檔自己帶材質（地面用頂點色），其他檔案都跟 base 拿
+    if (!materials[mat] && name === 'far' && o.material?.name === mat) setup_material(o.material);
     if (!materials[mat]) throw new Error(`${o.name} 找不到材質`);
     o.material = materials[mat];
-    o.castShadow = !mat.startsWith('mark_');
+    // 遠景在陰影範圍外，不投影；也不拿來算走路碰撞
+    o.castShadow = name !== 'far' && !mat.startsWith('mark_');
     o.receiveShadow = true;
-    if (!/wire|leaf/.test(mat)) list.push(o);
+    if (name !== 'far' && !/wire|leaf/.test(mat)) list.push(o);
   });
-  group.visible = name === 'base';
+  group.visible = name === 'base' || name === 'far';
   scene.add(group);
   files[name] = { group, solids: list };
 }
@@ -470,12 +495,14 @@ function setup_material(m) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   for (const t of [m.map, m.normalMap]) if (t) t.anisotropy = aniso;
   if (/^(glass|car_glass)/.test(m.name)) m.envMapIntensity = 1.6;
+  // 遠景的路只比地面高十幾公分，往前推一點才不會在遠處閃
+  if (/^far_(road|rail)/.test(m.name)) Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 }
 
 async function start() {
   resize();
   const era = { '#2009': '2009', '#2016': '2016' }[location.hash] ?? 'now';
-  const names = ['base', ...ERAS[era].files];
+  const names = ['base', 'far', ...ERAS[era].files];
   const got = {};
   await load_files(names, (e) => {
     got[e.target?.responseURL ?? e.total] = [e.loaded, e.total];
