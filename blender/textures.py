@@ -40,6 +40,27 @@ def rgb(v, tint=(1, 1, 1)):
     return np.clip(v, 0, 1)[..., None] * np.array(tint)
 
 
+def grime(n=1024):
+    """老家女兒牆的水漬。一張剛好一層樓高（3.3 公尺），所以髒污能對準壓頂、孔洞和下緣。"""
+    y = (np.arange(n) + .5) / n
+    h = ((y + .0545) % 1) / .315  # 0 = 女兒牆下緣，1 = 上緣
+    x = np.arange(n)
+    stain = np.zeros((n, n))
+    for i in range(420):
+        top = rng.choice([1.02, 1.02, .62, .3])
+        ln = rng.uniform(.15, 1.0) * (1.0 if top > .6 else .35)
+        w, s = rng.uniform(1.5, 13), rng.uniform(.02, .13)
+        d = np.abs((x - rng.uniform(0, n) + n / 2) % n - n / 2)
+        col = np.exp(-(d / w) ** 2)
+        row = np.where((h < top) & (h > top - ln), ((h - top + ln) / ln) ** .6, 0)
+        stain += s * np.outer(row, col)
+    edge = np.outer(np.clip(1 - h / .16, 0, 1), .22 + .09 * np.clip(noise(n, 3, 40)[0], -1.5, 1.5))
+    stain += edge + np.outer(np.where(h > 1, .16, 0), np.ones(n))
+    stain = np.clip(stain * (1 + .18 * noise(n, 8, 90)), 0, .62)
+    base = .9 + .03 * noise(n, 1, 9) + .035 * noise(n, 40, 400)
+    return np.clip(base[..., None] * (1 - stain[..., None] * np.array([.93, 1.0, 1.1])), 0, 1)
+
+
 def make_all():
     n = 512
     out = {}
@@ -57,13 +78,24 @@ def make_all():
     f, s = grid(n, 6, 20, 0.006, True)
     t = (0.82 + 0.10 * s) * f + 0.50 * (1 - f)
     out['tile_brown'] = (rgb(t), normal_from(f, 0.6))
+    f, s = grid(n, 4, 24, 0.005, True)
+    t = (0.86 + 0.07 * s) * f + 0.56 * (1 - f)
+    out['tile_long'] = (rgb(t), normal_from(f, 0.6))
+    # 細長橫磚：一塊約 32x6 公分，黑縫
+    f, s = grid(n, 5, 26, 0.004)
+    t = (0.90 + 0.05 * s) * f + 0.22 * (1 - f)
+    out['tile_line'] = (rgb(t), normal_from(f, 0.6))
     f, s = grid(n, 4, 14, 0.009, True)
     t = ((0.80 + 0.13 * s + 0.04 * noise(n, 30, 200)) * f)[..., None] * np.array([1, 1, 1]) + (1 - f)[..., None] * np.array([1.0, 1.0, 1.0]) * 0.95
     out['brick'] = (np.clip(t, 0, 1), normal_from(f, 0.8))
     x = np.linspace(0, 1, n, endpoint=False)[None, :].repeat(n, 0)
     h = np.clip(np.sin(x * 2 * np.pi * 6) * 1.8, -1, 1)
     c = 0.86 + 0.05 * h + 0.03 * noise(n, 1, 8) + 0.03 * np.minimum(noise(n, 4, 80, 1, 12), 0)
-    out['corrugated'] = (rgb(c), normal_from(h, 1.6))
+    # 浪板：每 30 公分一道窄稜，稜的一側有陰影
+    u = (x * 6) % 1
+    rib = np.clip(np.minimum(u, .26 - u) / .05, 0, 1)
+    c = 0.9 + 0.02 * noise(n, 1, 8) + 0.03 * np.minimum(noise(n, 4, 80, 1, 12), 0) - .26 * ((u > .2) & (u < .27)) - .08 * ((u >= .27) & (u < .33)) + .06 * (u < .05)
+    out['corrugated'] = (rgb(c), normal_from(rib, 1.1))
     a = 0.82 + 0.026 * noise(1024, 1, 8) + 0.09 * noise(1024, 120, 500)
     out['asphalt'] = (rgb(a), normal_from(noise(1024, 100, 500), 0.12))
     r = np.clip(0.5 + 0.35 * noise(n, 2, 30) + 0.1 * noise(n, 60, 250), 0, 1)
@@ -74,6 +106,9 @@ def make_all():
     slat = (np.linspace(0, 1, n, endpoint=False)[:, None].repeat(n, 1) * 12) % 1
     sh = 0.78 + 0.18 * np.sin(slat * np.pi)
     out['shutter'] = (rgb(sh), normal_from(np.sin(slat * np.pi), 0.8))
+    out['grime'] = (grime(), normal_from(fine, 0.10))
+    q = np.clip(.3 * noise(n, 2, 14) + .1 * noise(n, 40, 220) - .22, 0, 1)[..., None]
+    out['rust_light'] = (np.clip((1 - q) * .94 + q * np.array([.62, .34, .18]), 0, 1), normal_from(h, 1.2))
     images = {}
     for key, (col, nrm) in out.items():
         images[key] = (to_image(f't_{key}', col, True), to_image(f'n_{key}', nrm, False))

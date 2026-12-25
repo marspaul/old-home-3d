@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { load_dogs } from './dogs.js';
 import { create_post } from './post.js';
 import { TIMES } from './times.js';
 
@@ -25,9 +26,10 @@ Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, minDistance:
 const at = (x, y, z) => new Vector3(x, z, -y);
 const VIEWS = {
   overview: { pos: at(-55, 57, 54), target: at(5, -3, 2), pull: true, hint: '拖曳旋轉，滾輪或雙指縮放' },
-  front: { pos: at(0.2, 14.2, 2.4), target: at(2.5, -1, 6.1), fov: 56 },
+  // 避開中正路上兩支號誌，不然會被燈桿擋住
+  front: { pos: at(-2.2, 11.8, 6.6), target: at(2.7, -1, 6.1), fov: 60 },
   balcony: { pos: at(-3.5, 9.5, 9.2), target: at(2.5, -1, 7.9), fov: 42 },
-  roof: { pos: at(-12, 9, 25), target: at(2.4, -6.5, 13.4), pull: true },
+  roof: { pos: at(-23, -21, 25), target: at(3, -9.2, 13.2), pull: true },
   // 跟街景原圖同一個站位
   corner: { pos: at(-18.8, 8.55, 2.5), target: at(2, -3.2, 5.6), fov: 56 },
   walk: { pos: at(-5, 9.2, 1.62), target: at(2.2, -1, 4.2), walk: true, hint: '拖曳轉頭，點地面走過去，也可以用 W A S D' },
@@ -57,10 +59,10 @@ const lamps = [];
 const arcade_light = new PointLight('#eaf3ff', 0, 9, 1.8);
 arcade_light.position.copy(at(2.2, -2.2, 2.7));
 const water_light = new PointLight('#e8f2ff', 0, 10, 1.8);
-water_light.position.copy(at(-5.4, -21.5, 2.2));
+water_light.position.copy(at(-3.9, -26.0, 2.2));
 // 2009 年對面的蛋糕店
 const cake_light = new PointLight('#ffd08a', 0, 12, 1.8);
-cake_light.position.copy(at(21.3, 13.7, 2.0));
+cake_light.position.copy(at(15.3, 15.9, 2.2));
 scene.add(arcade_light, water_light, cake_light);
 
 const post = create_post(renderer, scene, camera);
@@ -78,6 +80,7 @@ const state = { time: 'day', era: 'now', view: 'overview', light: null, yaw: 0, 
 const envs = {};
 let tween = null;
 let light_tween = null;
+let dogs = null;
 
 const redraw = () => { state.dirty = Math.max(state.dirty, 2); };
 
@@ -125,6 +128,7 @@ function apply_light(p) {
       m.emissiveIntensity = p.signs * (1 - 0.62 * lum);
     }
   }
+  dogs?.set_light(MathUtils.clamp(p.sunPower / 3, 0.35, 1));
   renderer.shadowMap.needsUpdate = true;
   redraw();
 }
@@ -164,6 +168,7 @@ function show_era(name) {
     group.visible = wanted.includes(file);
     if (group.visible) solids.push(...list);
   }
+  dogs?.set_era(name);
   // 側牆越早期越白
   const paint = materials.beige_wall;
   paint.userData.now ??= paint.color.clone();
@@ -350,6 +355,20 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
+// ---- 狗狗 ----
+const MIDDLE = at(1.9, 0, 0.5);
+function step_dogs(dt) {
+  if (!dogs) return;
+  const c = camera.position;
+  const d = camera.getWorldDirection(new Vector3());
+  const who = walking() ? { x: c.x, y: -c.z, z: c.y, yaw: Math.atan2(-d.z, d.x) } : null;
+  // 離太遠看不出牠們在呼吸，就不用一直重畫
+  if (!dogs.busy && c.distanceTo(MIDDLE) > 18) return;
+  if (!dogs.busy && !who && calm) return;
+  dogs.step(dt, who);
+  redraw();
+}
+
 // ---- 畫面 ----
 function resize() {
   const [w, h] = [innerWidth, innerHeight];
@@ -379,12 +398,23 @@ function frame(now) {
   last = now;
   step_tween(dt);
   step_walk(dt);
+  step_dogs(dt);
   if (controls.enabled) controls.update();
   // 畫面沒變就不重畫，放著不會一直吃電
   if (state.dirty > 0) { state.dirty -= 1; draw(); }
 }
 
 controls.addEventListener('change', redraw);
+// 平板切到別的 App 時，系統可能收走顯示記憶體；拿回來後把算好的天光重做一次
+canvas.addEventListener('webglcontextlost', () => renderer.setAnimationLoop(null));
+canvas.addEventListener('webglcontextrestored', () => {
+  if (!state.light) return;
+  for (const name of Object.keys(TIMES)) build_env(name);
+  light_tween = null;
+  set_time(state.time, true);
+  last = performance.now();
+  renderer.setAnimationLoop(frame);
+});
 addEventListener('resize', () => { resize(); });
 document.querySelectorAll('button[data-time]').forEach((b) => b.addEventListener('click', () => set_time(b.dataset.time)));
 document.querySelectorAll('button[data-era]').forEach((b) => b.addEventListener('click', () => { walk_to = null; set_era(b.dataset.era); b.blur(); }));
@@ -393,7 +423,7 @@ document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('clic
 const loader = new GLTFLoader();
 
 function fetch_file(name, on_progress) {
-  loading[name] ??= loader.loadAsync(`/model/${name}.glb`, on_progress).then((gltf) => add_file(name, gltf.scene)).catch((err) => {
+  loading[name] ??= loader.loadAsync(`${import.meta.env.BASE_URL}model/${name}.glb`, on_progress).then((gltf) => add_file(name, gltf.scene)).catch((err) => {
     delete loading[name];
     throw err;
   });
@@ -464,6 +494,14 @@ async function start() {
   go('overview');
   renderer.setAnimationLoop(frame);
   $('#loading').classList.add('done');
+  // 狗狗晚一點到，不擋住街景；載不到也不影響其他東西
+  const small = innerWidth < 900 || matchMedia('(pointer: coarse)').matches;
+  load_dogs(`${import.meta.env.BASE_URL}model/dogs.bin`, { calm, density: small ? 0.55 : 1 }).then((d) => {
+    dogs = d;
+    dogs.set_era(state.era);
+    scene.add(dogs.group);
+    apply_light(state.light);
+  }).catch(console.error);
 }
 
 start().catch((err) => {
@@ -477,6 +515,6 @@ if (import.meta.env.DEV) {
     renderer, scene, camera, controls, state, lamps, files, loading, get solids() { return solids; },
     async show(view, time, era) { if (era) await set_era(era); if (time) set_time(time, true); if (view) go(view, true); redraw(); draw(); },
     tick(ms = 16, n = 1) { for (let i = 0; i < n; i++) { last = 0; frame(ms); } },
-    keys,
+    keys, get dogs() { return dogs; },
   };
 }

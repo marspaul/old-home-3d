@@ -28,9 +28,18 @@ cd blender
 | `blender/home.py` | 老家本體 |
 | `blender/street.py` | 街道、鄰居、中山路 |
 | `blender/y2009.py`、`y2016.py` | 只有那一年才有的東西 |
+| `blender/corners.py`、`crossing.py` | 對面蛋糕店、診所等路口建築，和路面標線 |
+| `blender/nextdoor.py`、`rooftop.py` | 隔壁和頂樓 |
+| `blender/lane.py`、`lane_west.py`、`lot.py`、`south_end.py` | 巷子、空地和南側 |
+| `blender/cars.py`、`props.py` | 車子、機車、路燈、電桿 |
+| `blender/dogs.py`、`dogs_grid.py` | 門口的三隻狗，和牠們能走的範圍 |
 | `blender/materials.py`、`textures.py` | 顏色和自己畫的貼圖 |
 
 模型按年份拆檔：`base` 三年共用，`y09`、`y16`、`y24` 是單一年份，`y09_16`、`y16_24` 是跨兩個年份都有的東西。
+
+## 空拍影片和風格圖
+
+`film/` 是從八卦山大佛飛回老家的空拍影片、以及相簿風格圖的 Blender 程式。原始地圖、地形、錄音和算好的畫格都不在版控裡，所以只拿這個 repo 沒辦法直接重算影片。
 
 ## 資料來源
 

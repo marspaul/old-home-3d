@@ -14,6 +14,8 @@ from kit import Kit  # noqa: E402
 # 每個檔案裝哪些群組：base 三個年份都要，其他的選到那一年才載入
 FILES = {'base': ('home', 'city'), 'y09': ('y09',), 'y09_16': ('y09_16',), 'y16': ('y16',), 'y16_24': ('y16_24',), 'y24': ('y24',)}
 
+ERAS = [{'home', 'city', *e} for e in (('y09', 'y09_16'), ('y09_16', 'y16', 'y16_24'), ('y16_24', 'y24'))]
+
 
 def palette(mats):
     """帶著全部材質的小物件：貼圖只存在 base，其他檔案靠材質名稱來拿。"""
@@ -35,6 +37,7 @@ street.build(k, os.path.join(ROOT, 'data', 'osm.json'))
 y2009.build(k)
 y2016.build(k)
 mats = materials.make(textures.make_all())
+print('SETTLE 往內縮的面、最多疊幾層', *k.settle(lambda a, b: any(a in e and b in e for e in ERAS)))
 k.flush(mats)
 palette(mats)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, 'old_home.blend'))

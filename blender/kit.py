@@ -13,12 +13,29 @@ FONT_PATHS = {
     'song': '/System/Library/Fonts/Supplemental/Songti.ttc',
     'kai': '/System/Library/AssetsV2/com_apple_MobileAsset_Font8/*/AssetData/BiauKai.ttc',
 }
+# 手漆的粗字：同一套字型把筆畫往外加粗
+BOLD = {'heib': ('hei', .02), 'kaib': ('kai', .016), 'heix': ('hei', .055), 'kaix': ('kai', .034), 'kaiy': ('kai', .058)}
+
+
+def overlap(p, q, gap=.004):
+    """兩個凸多邊形有沒有真的疊到（只碰到邊不算）。"""
+    for poly in (p, q):
+        for a, b in zip(poly, poly[1:] + poly[:1]):
+            nx, ny = b[1] - a[1], a[0] - b[0]
+            ln = math.hypot(nx, ny)
+            if ln < 1e-6:
+                continue
+            s, t = ([(x * nx + y * ny) / ln for x, y in r] for r in (p, q))
+            if min(max(s), max(t)) - max(min(s), min(t)) < gap:
+                return False
+    return True
 
 
 class Kit:
     def __init__(self, uv_scale):
         self.uv_scale = uv_scale
         self.flat, self.smooth = {}, {}
+        self.seq, self.count = {}, 0
         self.m = Matrix.Identity(4)
         self.group = 'city'
         self.fonts, self.glyphs = {}, {}
@@ -31,6 +48,9 @@ class Kit:
         self.m = old @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(deg), 4, 'Z')
         yield
         self.m = old
+
+    def place(self, p):
+        return tuple(self.m @ Vector(p))
 
     @contextmanager
     def part(self, name):
@@ -57,9 +77,11 @@ class Kit:
             uv = [(p.dot(t) / s, p.z / s) for p in pts]
         v, f, u = self.flat.setdefault((self.group, mat), ([], [], []))
         base = len(v)
-        v.extend(tuple(self.m @ p) for p in pts)
+        v.extend(self.place(p) for p in pts)
         f.append(tuple(range(base, base + len(pts))))
         u.extend(uv)
+        self.count += 1
+        self.seq.setdefault((self.group, mat), []).append(self.count)
 
     def box(self, x0, x1, y0, y1, z0, z1, mat, skip=''):
         x0, x1 = sorted((x0, x1)); y0, y1 = sorted((y0, y1)); z0, z1 = sorted((z0, z1))
@@ -136,7 +158,7 @@ class Kit:
         s = self.uv_scale.get(mat, 1.0)
         v, f, u = self.smooth.setdefault((self.group, mat), ([], [], []))
         base = len(v)
-        v.extend(tuple(self.m @ Vector(p)) for p in verts)
+        v.extend(self.place(p) for p in verts)
         for fc in faces:
             f.append(tuple(base + i for i in fc))
             u.extend(((verts[i][0] + verts[i][1]) / s, verts[i][2] / s) for i in fc)
@@ -199,11 +221,12 @@ class Kit:
         self.used_text.add(s)
         key = (s, font, align)
         if key not in self.glyphs:
+            font, fat = BOLD.get(font, (font, 0))
             if font not in self.fonts:
                 self.fonts[font] = bpy.data.fonts.load(sorted(glob.glob(FONT_PATHS[font]))[0])
             cu = bpy.data.curves.new('txt', 'FONT')
             cu.body, cu.font, cu.resolution_u = s, self.fonts[font], 2
-            cu.align_x = align
+            cu.align_x, cu.offset = align, fat
             ob = bpy.data.objects.new('txt', cu)
             bpy.context.scene.collection.objects.link(ob)
             me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
@@ -228,6 +251,61 @@ class Kit:
                 o = Vector(origin)
                 o.z -= i * size * pitch
                 self.text(ch, font, size, o, u, mat)
+
+    def settle(self, together, step=.004):
+        """兩種材質疊在同一平面會閃：天花板或先畫的那一面往內縮 step，讓後畫的蓋在上面。"""
+        planes = {}
+        for key, (v, f, _) in self.flat.items():
+            for i, idx in enumerate(f):
+                p = [Vector(v[j]) for j in idx]
+                n = sum((a.cross(b) for a, b in zip(p, p[1:] + p[:1])), Vector())
+                if n.length < 2e-3:
+                    continue
+                n.normalize()
+                tag = tuple(round(c * 500) for c in n)
+                planes.setdefault(tag, []).append((n.dot(p[0]), key, i, p, n))
+        beaten = {}
+        for faces in planes.values():
+            n = faces[0][4]
+            a = n.orthogonal().normalized()
+            b = n.cross(a)
+            faces.sort(key=lambda t: t[0])
+            runs, start = [], 0
+            for i in range(1, len(faces) + 1):
+                if i == len(faces) or faces[i][0] - faces[i - 1][0] > 4e-4:
+                    runs.append(faces[start:i])
+                    start = i
+            for run in runs:
+                if len({t[1][1] for t in run}) < 2:
+                    continue
+                items = []
+                for _, key, i, p, _ in run:
+                    q = [(c.dot(a), c.dot(b)) for c in p]
+                    items.append((min(c[0] for c in q), max(c[0] for c in q), min(c[1] for c in q), max(c[1] for c in q), key, i, q))
+                items.sort(key=lambda t: t[0])
+                live = []
+                for it in items:
+                    live = [o for o in live if o[1] > it[0] + .004]
+                    for o in live:
+                        if o[4][1] == it[4][1] or o[3] < it[2] + .004 or it[3] < o[2] + .004 or not together(o[4][0], it[4][0]) or not overlap(o[6], it[6]):
+                            continue
+                        one, two = ((t[4][1] != 'ceiling', self.seq[t[4]][t[5]], t[4], t[5]) for t in (o, it))
+                        low, high = sorted((one, two))
+                        beaten.setdefault(low[2:], set()).add(high[2:])
+                    live.append(it)
+        depth = {}
+
+        def level(f):
+            if f not in depth:
+                depth[f] = 1 + max((level(h) for h in beaten[f] if h in beaten), default=0)
+            return depth[f]
+        for key, i in beaten:
+            v, f, _ = self.flat[key]
+            p = [Vector(v[j]) for j in f[i]]
+            n = sum((a.cross(b) for a, b in zip(p, p[1:] + p[:1])), Vector()).normalized()
+            for j in f[i]:
+                v[j] = tuple(Vector(v[j]) - n * step * min(level((key, i)), 3))
+        return len(beaten), max(depth.values(), default=0)
 
     def flush(self, materials):
         for shade, store in (('flat', self.flat), ('smooth', self.smooth)):

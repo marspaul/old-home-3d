@@ -6,3 +6,6 @@ __pycache__/
 *.blend
 *.blend1
 renders/
+# 影片畫格和下載來的原始資料太大，也可以重新產生
+film/frames_*/
+film/data/
