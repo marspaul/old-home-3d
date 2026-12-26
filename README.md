@@ -41,8 +41,15 @@ cd blender
 
 `film/` 是從八卦山大佛飛回老家的空拍影片、以及相簿風格圖的 Blender 程式。原始地圖、地形、錄音和算好的畫格都不在版控裡，所以只拿這個 repo 沒辦法直接重算影片。
 
+## 騎車版
+
+`ride_web/` 是可以自己騎的網頁（電腦鍵盤、手機平板觸控），`ride/` 是把整個場景切成 100 公尺一塊的匯出程式。場景檔約 250 MB，不進版控，要重做就跑 `ride/build.sh`（約 5 分鐘，需要 `film/data/` 的地圖和地形）。匯出最後會檢查每一站騎不騎得回老家。
+
 ## 資料來源
 
 - 房屋輪廓和道路：© OpenStreetMap contributors（ODbL），存在 `data/osm.json`
 - 外觀參考 Google 街景 2009、2016/8、2024/2 的影像，沒有使用街景圖片當貼圖
 - 屋後、室內和中山路兩旁的樓高、外牆是推測的
+- 騎車版的路面、牆面材質：Poly Haven、ambientCG（CC0）；路人和騎士：MakeHuman（CC0）。原始檔放在 `cc0/`，不進版控；店面、窗內擺設、路面補丁和人孔蓋是隨機產生的
+- 騎車版重新匯出：先跑 `ride/home_base.py`（老家街角，車只記位置），再跑 `ride/build.sh`
+- 鋼琴：Salamander Grand Piano，Alexander Holm，CC BY 3.0

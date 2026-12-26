@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#d8e2e2">
+<title>騎車回老家：彰化八卦山腳下</title>
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="view" aria-label="彰化八卦山腳下的 3D 街景"></canvas>
+<div id="hud" hidden>
+  <div class="map"><canvas id="map"></canvas><p id="street"></p></div>
+  <div class="speed"><b id="kmh">0</b><span>km/h</span><i id="slope"></i></div>
+  <div class="tools">
+    <button id="b_view" title="切換視角（V）">視角</button><button id="b_time" title="換時段（T）">白天</button><button id="b_auto" title="照路線自動騎（R）">自動騎</button><button id="b_go" title="跳到別站（M）">站點</button><button id="b_sound" title="聲音（N）">聲音開</button>
+  </div>
+  <div id="toast" role="status"><strong></strong><span></span></div>
+  <button id="b_dock" hidden></button>
+  <div class="touch"><div id="stick"><i></i></div><div class="pedals"><button id="b_bell">鈴</button><button id="b_brake">煞車</button><button id="b_ride">踩</button></div></div>
+</div>
+<section id="start">
+  <div class="card">
+    <h1>騎車回老家</h1>
+    <p class="lead">從八卦山大佛騎到中正路的三原西藥房，路是照真實地圖鋪的。</p>
+    <div id="stations" role="radiogroup" aria-label="從哪一站出發"></div>
+    <button id="go" disabled>載入中 0%</button>
+    <p class="keys"></p>
+    <details><summary>資料來源與說明</summary><p>道路與建物輪廓 © OpenStreetMap 貢獻者（ODbL）。地形取自公開高程資料。鋼琴：Salamander Grand Piano，Alexander Holm，CC BY 3.0。路面、牆面等材質來自 Poly Haven 和 ambientCG，路人用 MakeHuman 製作，都是 CC0。站點位置、巷弄房子和招牌是推測的，不是現場實況。</p></details>
+  </div>
+</section>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
