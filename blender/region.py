@@ -30,11 +30,11 @@ import landmarks  # noqa: E402
 import look  # noqa: E402
 import materials  # noqa: E402
 import sculpt  # noqa: E402
-from city import FLOOR, gable, pick, split_row, tidy  # noqa: E402
+from city import FLOOR, frame, gable, pick, split_row, tidy  # noqa: E402
 from geo import GROUND0, WOODS, inside  # noqa: E402
 import kit  # noqa: E402
 from kit import Kit  # noqa: E402
-from street import C, O, RECT, S, clip, offset_line, w2l  # noqa: E402
+from street import BACK_HALF, C, MAIN_HALF, O, RECT, S, SIDE_HALF, back, clip, main, offset_line, resample, side, w2l  # noqa: E402
 
 # 牌樓匾額要中文字型；不在 macOS 上就用系統有的（例如文泉驛），字只在牌樓上，遠看差不多
 for _key, _pat in kit.FONT_PATHS.items():
@@ -366,6 +366,12 @@ def house(k, poly, zs, floors, rnd, near, wall, roof='flat'):
         else:
             with k.at(0, 0, ground):
                 walls(k, p, -ground, h, wall)
+        # 斜屋頂是蓋在外框上的；L 形或斜邊的大輪廓外框會蓋到隔壁好幾棟（鳥瞰看到的白色楔形），這種改平頂
+        t, u0, u1, v0, v1 = frame(p)
+        if roof == 'gable' and a < (u1 - u0) * (v1 - v0) * .85:
+            # 鐵皮廠房就蓋平的鐵皮屋頂，從上面看才不會跟地面一個顏色
+            k.flat_poly(p, top, rnd.choice(['far_sheet_blue', 'far_sheet_green', 'far_sheet_red']))
+            return
         if roof == 'gable':
             gable(k, p, top, rnd.choice(['roof_tile'] * 2 + SHEETS), 1.6 if a < 300 else 2.2)
             return
@@ -461,8 +467,42 @@ def densify(line, step):
     return out
 
 
+# 街角模型自己的三條路（中正路、慈生街、中山路二段）都伸出模型外面；外面這段照同一條中線鋪，路才接得上
+STREETS = ((main, MAIN_HALF), (side, SIDE_HALF), (back, BACK_HALF))
+
+
+def covered(p, pad=6.0):
+    """這個點落在街角三條路的範圍裡（只算中線兩端之間，過了端點就交給 Overture 的路）。"""
+    for line, half in STREETS:
+        for a, b in zip(line, line[1:]):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)
+            if 0 <= t <= 1 and math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy) < half + pad:
+                return True
+    return False
+
+
+def outside(poly):
+    """多邊形落在街角模型外面的部分（切成北、南、西、東四塊，不重疊）。"""
+    x0, x1, y0, y1 = RECT
+    big = 1e5
+    bands = ((-big, big, y1, big), (-big, big, -big, y0), (-big, x0, y0, y1), (x1, big, y0, y1))
+    return [q for q in (clip(poly, b) for b in bands) if len(q) >= 3]
+
+
+def street_ends(k, g):
+    for line, half in STREETS:
+        m = resample(line, 1.0)
+        a, b = offset_line(m, -half), offset_line(m, half)
+        for i in range(len(m) - 1):
+            quad = [a[i], a[i + 1], b[i + 1], b[i]]
+            for q in outside(quad):
+                k.face([(x, y, g.height(x, y) + .14) for x, y in q], 'far_road_major' if half > 5 else 'far_road', (0, 0, 1))
+
+
 def roads(k, g, items):
     x0, x1, y0, y1 = RECT
+    street_ends(k, g)
     order = ['unknown', 'living_street', 'unclassified', 'residential', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway', 'rail']
     for cls, flat in items:
         if cls not in ROAD_W:
@@ -481,7 +521,7 @@ def roads(k, g, items):
         keep = []
         for i in range(len(line) - 1):
             cx, cy = (a[i][0] + b[i + 1][0]) / 2, (a[i][1] + b[i + 1][1]) / 2
-            keep.append(not (x0 - 2 < cx < x1 + 2 and y0 - 2 < cy < y1 + 2) and max(abs(cx), abs(cy)) < HALF - 5
+            keep.append(not (x0 - 2 < cx < x1 + 2 and y0 - 2 < cy < y1 + 2) and max(abs(cx), abs(cy)) < HALF - 5 and not covered((cx, cy))
                         and not landmarks.zone(np.array(cx), np.array(cy), 2))
         if not any(keep):
             continue
