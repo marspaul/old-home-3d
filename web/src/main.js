@@ -41,7 +41,7 @@ const VIEWS = {
   walk: { pos: at(-5, 9.2, 1.62), target: at(2.2, -1, 4.2), walk: true, hint: '拖曳轉頭，點地面走過去，也可以用 W A S D' },
   // 站在頂樓樓梯間上面往南看，八卦山大佛在約 580 公尺外的山頂，右邊是國聲電台的天線
   buddha: { pos: at(3.0, -11.0, 18.0), target: BUDDHA, fov: 20, tele: true, sharp: true, far: true, hint: '從頂樓往南看：八卦山大佛在約 580 公尺外，旁邊紅白的是國聲電台的天線' },
-  region: { pos: at(260, 640, 420), target: at(-95, -270, 20), fov: 34, pull: true, far: true, hint: '老家在下方，八卦山大佛在山坡上，可以拖曳和縮放' },
+  region: { pos: at(260, 640, 420), target: at(-95, -270, 20), fov: 34, pull: true, far: true, sharp: true, hint: '老家在下方，八卦山大佛在山坡上，可以拖曳和縮放' },
 };
 
 // 天空球要比所有遠景都遠，不然景深和 AO 讀到的深度會停在天空上
@@ -414,7 +414,8 @@ function draw() {
   fit_near();
   post.render({
     focus, range: 6 + focus * 0.08,
-    blur: v.walk || (v.sharp && !tween) ? 0 : MathUtils.clamp(focus / 16, 1.2, 5),
+    // 景深只給街角那種微縮模型的感覺；鏡頭拉到一兩百公尺外看遠景（鳥瞰、大佛園區、市區）就慢慢關掉，不然整片都糊
+    blur: v.walk || (v.sharp && !tween) ? 0 : MathUtils.clamp(focus / 16, 1.2, 5) * (1 - MathUtils.smoothstep(focus, 140, 320)),
     bloom_strength: state.light.bloom,
   });
 }
