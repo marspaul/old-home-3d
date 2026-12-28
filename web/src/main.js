@@ -28,8 +28,8 @@ scene.fog = new Fog('#d5e0e4', 900, 8500);
 
 // 建模時 Z 朝上，網頁是 Y 朝上
 const at = (x, y, z) => new Vector3(x, z, -y);
-// 八卦山大佛在老家座標的位置（blender/region.py 印出的 BUDDHA_XY、BUDDHA_Z），看大佛時對準佛身中段
-const BUDDHA = at(-204.5, -551.5, 61.3 + 11);
+// 八卦山大佛在老家座標的位置（film/landmarks.py 的 BUDDHA、座面高 TOP + 5），看大佛時對準佛身中段
+const BUDDHA = at(-196.6, -544.2, 64.9 + 8);
 const VIEWS = {
   overview: { pos: at(-55, 57, 54), target: at(5, -3, 2), pull: true, hint: '拖曳旋轉，滾輪或雙指縮放' },
   // 避開中正路上兩支號誌，不然會被燈桿擋住
@@ -39,9 +39,9 @@ const VIEWS = {
   // 跟街景原圖同一個站位
   corner: { pos: at(-18.8, 8.55, 2.5), target: at(2, -3.2, 5.6), fov: 56 },
   walk: { pos: at(-5, 9.2, 1.62), target: at(2.2, -1, 4.2), walk: true, hint: '拖曳轉頭，點地面走過去，也可以用 W A S D' },
-  // 站在頂樓樓梯間上面往南看，八卦山大佛在約 590 公尺外的山頂
-  buddha: { pos: at(3.0, -11.0, 18.0), target: BUDDHA, fov: 14, tele: true, sharp: true, hint: '從頂樓往南看，八卦山大佛在約 590 公尺外的山上' },
-  region: { pos: at(260, 640, 420), target: at(-95, -270, 20), fov: 34, pull: true, hint: '老家在下方，八卦山大佛在山坡上，可以拖曳和縮放' },
+  // 站在頂樓樓梯間上面往南看，八卦山大佛在約 580 公尺外的山頂
+  buddha: { pos: at(3.0, -11.0, 18.0), target: BUDDHA, fov: 14, tele: true, sharp: true, far: true, hint: '從頂樓往南看，八卦山大佛在約 580 公尺外的山上' },
+  region: { pos: at(260, 640, 420), target: at(-95, -270, 20), fov: 34, pull: true, far: true, hint: '老家在下方，八卦山大佛在山坡上，可以拖曳和縮放' },
 };
 
 // 天空球要比所有遠景都遠，不然景深和 AO 讀到的深度會停在天空上
@@ -113,7 +113,10 @@ function mix_light(a, b, t) {
 const GLOW = {
   glass_lit_b: ['#ffc777', 1], glass_home: ['#ffb964', 0.62], glass_shop: ['#dff0ff', 0.42], lamp_glow: ['#ffe2ae', 2.2],
   glass_cake: ['#ffc061', 0.8], light_red: ['#ff2a1e', 2], light_green: ['#1fe06a', 2],
+  // 遠景：窗和店面的夜燈貼圖在 far.glb 裡，這裡只調顏色和亮度；大佛晚上有投光
+  far_shop: ['#ffe4bd', 0.7], buddha: ['#ffcf9a', 0.16], lotus: ['#ffcf7a', 0.12],
 };
+const FAR_WINDOW = ['#ffd8a0', 0.55];
 
 function apply_light(p) {
   state.light = p;
@@ -129,9 +132,10 @@ function apply_light(p) {
   water_light.intensity = state.era === '2009' ? 0 : p.lamps * 22;
   cake_light.intensity = state.era === '2009' ? p.lamps * 12 : 0;
   for (const [name, m] of Object.entries(materials)) {
-    if (GLOW[name]) {
-      m.emissive.set(GLOW[name][0]);
-      m.emissiveIntensity = GLOW[name][1] * (name.startsWith('light_') ? 0.8 : p.windows);
+    const glow = GLOW[name] ?? (name.startsWith('far_wall') ? FAR_WINDOW : null);
+    if (glow) {
+      m.emissive.set(glow[0]);
+      m.emissiveIntensity = glow[1] * (name.startsWith('light_') ? 0.8 : p.windows);
     } else if (name.startsWith('sign_')) {
       m.emissive.copy(m.color);
       // 白底、黃底燈箱本來就亮，少補一點光，字才讀得出來
@@ -237,7 +241,7 @@ function go(name, instant = calm) {
   const v = VIEWS[name];
   state.view = name;
   press('[data-view]', (b) => b.dataset.view === name);
-  hint(v.hint);
+  hint(v.far && !files.far ? '遠景還在載入，等一下就會出現' : v.hint, v.far && !files.far);
   controls.enabled = false;
   const from = { pos: camera.position.clone(), target: look_target() };
   tween = { from, to: { pos: fit(v), target: v.target.clone() }, t: 0, dur: 1.6, walk: Boolean(v.walk), fov: [camera.fov, fit_fov(v)] };
@@ -475,8 +479,9 @@ function add_file(name, group) {
       return;
     }
     if (!o.isMesh) return;
-    const mat = o.name.split('__')[1];
-    // 遠景檔自己帶材質（地面用頂點色），其他檔案都跟 base 拿
+    // 遠景裡的雕像、樹是 GPU instancing，名稱裡沒有材質，就看它自己的材質
+    const mat = o.name.split('__')[1] ?? (name === 'far' ? o.material?.name : undefined);
+    // 遠景檔自己帶材質（地面用頂點色）；跟 base 同名的改用 base 的，其他檔案都跟 base 拿
     if (!materials[mat] && name === 'far' && o.material?.name === mat) setup_material(o.material);
     if (!materials[mat]) throw new Error(`${o.name} 找不到材質`);
     o.material = materials[mat];
@@ -502,7 +507,7 @@ function setup_material(m) {
 async function start() {
   resize();
   const era = { '#2009': '2009', '#2016': '2016' }[location.hash] ?? 'now';
-  const names = ['base', 'far', ...ERAS[era].files];
+  const names = ['base', ...ERAS[era].files];
   const got = {};
   await load_files(names, (e) => {
     got[e.target?.responseURL ?? e.total] = [e.loaded, e.total];
@@ -521,6 +526,14 @@ async function start() {
   go('overview');
   renderer.setAnimationLoop(frame);
   $('#loading').classList.add('done');
+  // 遠景十來 MB，街角先開，遠景載好再出現
+  fetch_file('far').then(() => {
+    if (VIEWS[state.view].far) hint(VIEWS[state.view].hint);
+    if (state.light) apply_light(state.light);
+  }).catch((err) => {
+    console.error(err);
+    hint('遠景載入失敗，街角還是可以看');
+  });
   // 狗狗晚一點到，不擋住街景；載不到也不影響其他東西
   const small = innerWidth < 900 || matchMedia('(pointer: coarse)').matches;
   load_dogs(`${import.meta.env.BASE_URL}model/dogs.bin`, { calm, density: small ? 0.55 : 1 }).then((d) => {

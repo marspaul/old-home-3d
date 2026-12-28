@@ -1,14 +1,15 @@
-"""遠景：以老家為中心 6 公里見方的地形、建築、道路和八卦山大佛。
+"""遠景：以老家為中心 6 公里見方的地形、建築、道路、山上的樹，和 film/ 裡雕好的八卦山大佛園區。
 
 先輸出未壓縮的 blender/far_raw.glb，再到 web 跑 npm run far 壓成 web/public/model/far.glb。
 
 用法：Blender -b --factory-startup --python-exit-code 1 --python blender/region.py
 資料由 data/fetch_region.py 先抓好（data/terrain.npz、data/region.json）。
 
-座標跟 street.py 一樣：老家牆角是原點、Z 朝上，平面再轉 20 度。高度以老家地面為 0。
+座標跟 street.py 一樣：老家牆角是原點、Z 朝上，平面再轉 20 度。高度跟 film/geo.py 一樣以老家路口海拔 20.5 公尺為 0。
 中間 street.RECT 那塊挖空，留給原本細做的街角模型。
 """
 import bisect
+import glob
 import json
 import math
 import os
@@ -17,41 +18,64 @@ import sys
 
 import bpy
 import numpy as np
-from mathutils import Euler, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
 ROOT = os.path.dirname(HERE)
+sys.path[:0] = [HERE, os.path.join(ROOT, 'film')]
+# 用 pip 裝的 bpy 模組時，openvdb 在 bpy 自己帶的 site-packages 裡
+sys.path += glob.glob(os.path.join(bpy.utils.resource_path('LOCAL'), 'python', 'lib', 'python3*', 'site-packages'))
 
+import buddha as statue  # noqa: E402
+import landmarks  # noqa: E402
+import look  # noqa: E402
+import materials  # noqa: E402
+import sculpt  # noqa: E402
+from city import tidy  # noqa: E402
+from geo import GROUND0, WOODS, inside  # noqa: E402
+import kit  # noqa: E402
 from kit import Kit  # noqa: E402
 from street import C, O, RECT, S, offset_line, w2l  # noqa: E402
+
+# 牌樓匾額要中文字型；不在 macOS 上就用系統有的（例如文泉驛），字只在牌樓上，遠看差不多
+for _key, _pat in kit.FONT_PATHS.items():
+    if not glob.glob(_pat):
+        kit.FONT_PATHS[_key] = next(iter(glob.glob('/usr/share/fonts/**/wqy-zenhei.ttc', recursive=True) + glob.glob('/usr/share/fonts/**/*CJK*', recursive=True)), _pat)
 
 LAT0, LON0 = 24.0838126, 120.5486522          # street.py 的街景原點
 KX, KY = 111320 * math.cos(math.radians(LAT0)), 110750
 HALF = 3000                                   # 地形是 ±3 公里的正方形
-# 八卦山大佛：觀光署景點資料 120.54882, 24.078487；Overture 地點資料 24.078464, 120.548818
-BUDDHA = (24.078487, 120.54882)
-BUDDHA_FACE = 'W'                             # 大佛朝西望向彰化市區（推測）
+DETAIL = 1100                                 # 這個距離內的房子才加店面、水塔、頂樓加蓋
 
-# 名稱: (顏色 sRGB, 粗糙度, 金屬度, 貼圖每次重複的公尺數)
+# 名稱: (顏色 sRGB, 粗糙度, 金屬度, 貼圖每次重複的公尺數)；貼圖在 make_materials 裡畫
 TABLE = {
     'far_ground': ('#ffffff', .95, 0, 1),     # 顏色在頂點色
     'far_base': ('#4a3b30', .95, 0, 1),
-    'far_wall_1': ('#d9d4c8', .9, 0, 3.1),
-    'far_wall_2': ('#cfc5ae', .9, 0, 3.1),
-    'far_wall_3': ('#b8b3a8', .9, 0, 3.1),
-    'far_wall_4': ('#e4e0d6', .9, 0, 3.1),
-    'far_wall_5': ('#bfa98a', .9, 0, 3.1),
-    'far_wall_6': ('#a9aaa6', .9, 0, 3.1),
+    'far_wall_1': ('#d9d4c8', .9, 0, 12.4),
+    'far_wall_2': ('#cfc5ae', .9, 0, 12.4),
+    'far_wall_3': ('#b8b3a8', .9, 0, 12.4),
+    'far_wall_4': ('#e4e0d6', .9, 0, 12.4),
+    'far_wall_5': ('#bfa98a', .9, 0, 12.4),
+    'far_wall_6': ('#a9aaa6', .9, 0, 12.4),
+    'far_wall_7': ('#c9b8b0', .9, 0, 12.4),
+    'far_shop': ('#d6d0c4', .8, 0, 9.6),
     'far_roof': ('#9a958a', .95, 0, 1),
+    'far_roof_dark': ('#7d796f', .95, 0, 1),
+    'far_roofbox': ('#b7b1a5', .95, 0, 1),
+    'far_sheet_blue': ('#5b7d9c', .55, .2, 1),
+    'far_sheet_green': ('#6a8f78', .55, .2, 1),
+    'far_sheet_red': ('#93594a', .6, .2, 1),
+    'far_sheet_white': ('#cfd1cc', .55, .2, 1),
+    'far_tank': ('#c9ccce', .35, .7, 1),
     'far_road': ('#6b6b6d', .95, 0, 1),
     'far_road_major': ('#5f5f62', .95, 0, 1),
     'far_rail': ('#5a4e44', .95, 0, 1),
-    'far_stone': ('#bdb7aa', .9, 0, 1),
-    'far_buddha': ('#3d2b28', .5, .35, 1),
-    'far_gold': ('#c99b3b', .4, .65, 1),
+    'far_canopy': ('#4f6e36', .9, 0, 1),
+    'far_canopy_dark': ('#3d5a2e', .9, 0, 1),
+    'far_canopy_light': ('#6f8a44', .9, 0, 1),
+    'far_trunk': ('#5b4a38', .95, 0, 1),
 }
-WALLS = ['far_wall_1', 'far_wall_1', 'far_wall_2', 'far_wall_3', 'far_wall_4', 'far_wall_4', 'far_wall_5', 'far_wall_6']
+WALLS = ['far_wall_1', 'far_wall_1', 'far_wall_2', 'far_wall_3', 'far_wall_4', 'far_wall_4', 'far_wall_5', 'far_wall_6', 'far_wall_7']
+SHEETS = ['far_sheet_blue', 'far_sheet_blue', 'far_sheet_green', 'far_sheet_red', 'far_sheet_white']
 ROAD_W = {'motorway': 24, 'trunk': 18, 'primary': 16, 'secondary': 12, 'tertiary': 9, 'residential': 6, 'unclassified': 5,
           'living_street': 4, 'unknown': 4, 'rail': 5}
 
@@ -66,43 +90,6 @@ def l2ll(x, y):
     return LAT0 + wy / KY, LON0 + wx / KX
 
 
-class Terrain:
-    def __init__(self, path):
-        d = np.load(path)
-        self.h = d['elev_dm'].astype(np.float64) / 10
-        self.urban = d['urban'].astype(np.float64) / 255
-        self.z, self.px0, self.py0 = int(d['z']), int(d['px0']), int(d['py0'])
-
-    def _px(self, lat, lon):
-        n = 2 ** self.z * 256
-        la = np.radians(lat)
-        x = (lon + 180) / 360 * n
-        y = (1 - np.log(np.tan(la) + 1 / np.cos(la)) / math.pi) / 2 * n
-        return y - self.py0 - .5, x - self.px0 - .5
-
-    def sample(self, grid, lat, lon):
-        r, c = self._px(np.asarray(lat, float), np.asarray(lon, float))
-        i = np.clip(np.floor(r).astype(int), 0, grid.shape[0] - 2)
-        j = np.clip(np.floor(c).astype(int), 0, grid.shape[1] - 2)
-        fy, fx = np.clip(r - i, 0, 1), np.clip(c - j, 0, 1)
-        return (grid[i, j] * (1 - fx) * (1 - fy) + grid[i, j + 1] * fx * (1 - fy)
-                + grid[i + 1, j] * (1 - fx) * fy + grid[i + 1, j + 1] * fx * fy)
-
-
-def axis(lo, hi, edges):
-    """格線位置：中間每 10 公尺一條，往外越來越疏，最外面 80 公尺；街角模型的邊一定在格線上。"""
-    def side(sign):
-        out, t = [], 0.0
-        while t < HALF:
-            step = 10 if t < 650 else min(80, 10 + (t - 650) * .06)
-            t = min(HALF, t + step)
-            out.append(sign * t)
-        return out
-    xs = sorted(side(-1) + [0.0] + side(1))
-    xs = [x for x in xs if all(abs(x - e) > 3 for e in edges)] + list(edges)
-    return sorted(xs)
-
-
 def smooth(e0, e1, x):
     t = np.clip((x - e0) / (e1 - e0), 0, 1)
     return t * t * (3 - 2 * t)
@@ -113,33 +100,74 @@ def srgb(hexcode):
     return np.array([x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c])
 
 
+def area(poly):
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poly, poly[1:] + poly[:1])) / 2
+
+
+class Terrain:
+    def __init__(self, path):
+        d = np.load(path)
+        self.h = d['elev_dm'].astype(np.float64) / 10
+        self.urban = d['urban'].astype(np.float64) / 255
+        self.z, self.px0, self.py0 = int(d['z']), int(d['px0']), int(d['py0'])
+
+    def sample(self, grid, lat, lon):
+        n = 2 ** self.z * 256
+        lat, lon = np.asarray(lat, float), np.asarray(lon, float)
+        c = (lon + 180) / 360 * n - self.px0 - .5
+        r = (1 - np.arcsinh(np.tan(np.radians(lat))) / math.pi) / 2 * n - self.py0 - .5
+        i = np.clip(np.floor(r).astype(int), 0, grid.shape[0] - 2)
+        j = np.clip(np.floor(c).astype(int), 0, grid.shape[1] - 2)
+        fy, fx = np.clip(r - i, 0, 1), np.clip(c - j, 0, 1)
+        return (grid[i, j] * (1 - fx) * (1 - fy) + grid[i, j + 1] * fx * (1 - fy)
+                + grid[i + 1, j] * (1 - fx) * fy + grid[i + 1, j + 1] * fx * fy)
+
+
+def axis(edges, dense):
+    """格線位置：中間每 10 公尺一條，往外越來越疏，最外面 80 公尺；大佛園區附近 6 公尺一條；街角模型的邊一定在格線上。"""
+    def side(sign):
+        out, t = [], 0.0
+        while t < HALF:
+            step = 10 if t < 650 else min(80, 10 + (t - 650) * .06)
+            t = min(HALF, t + step)
+            out.append(sign * t)
+        return out
+    xs = side(-1) + [0.0] + side(1)
+    xs = [x for x in xs if not dense[0] <= x <= dense[1]] + list(np.arange(dense[0], dense[1] + .1, 6.0))
+    xs = sorted(x for x in xs if all(abs(x - e) > 3 for e in edges)) + list(edges)
+    return sorted(xs)
+
+
 class Ground:
     """地形網格。三角形切法固定，height() 算出來的高度跟畫出來的面完全一樣，建築和道路才貼得住。"""
 
-    def __init__(self, terrain, buddha_xy):
-        self.t = terrain
+    def __init__(self, terrain):
         x0, x1, y0, y1 = RECT
-        self.xs = np.array(axis(-HALF, HALF, (x0, x1)))
-        self.ys = np.array(axis(-HALF, HALF, (y0, y1)))
-        X, Y = np.meshgrid(self.xs, self.ys)
+        bx, by = landmarks.BUDDHA
+        # 園區沿著大佛正面往西南西排開，加上大牌樓
+        self.xs = np.array(axis((x0, x1), (bx - 400, bx + 60)))
+        self.ys = np.array(axis((y0, y1), (by - 180, by + 90)))
+        X, Y = self.X, self.Y = np.meshgrid(self.xs, self.ys)
         lat, lon = l2ll(X, Y)
-        self.h0 = float(terrain.sample(terrain.h, *l2ll(0.0, 0.0)))
-        z = terrain.sample(terrain.h, lat, lon) - self.h0
+        raw = terrain.sample(terrain.h, lat, lon)
+        self.elev = raw
         self.urban = terrain.sample(terrain.urban, lat, lon)
-        self.elev = z + self.h0
+        z = raw - GROUND0
         # 靠近街角模型的地面慢慢壓回 0，接上模型的地台
-        dx = np.maximum(np.maximum(x0 - X, X - x1), 0)
-        dy = np.maximum(np.maximum(y0 - Y, Y - y1), 0)
-        near = smooth(0, 90, np.hypot(dx, dy))
+        near = smooth(0, 90, np.hypot(np.maximum(np.maximum(x0 - X, X - x1), 0), np.maximum(np.maximum(y0 - Y, Y - y1), 0)))
         z = -.06 + (z + .06) * near
-        # 大佛底下整平成平台
-        bx, by = self.buddha_xy = buddha_xy
-        self.buddha_z = float(terrain.sample(terrain.h, *l2ll(bx, by))) - self.h0
-        r = np.hypot(X - bx, Y - by)
-        flat = smooth(28, 55, r)
-        z = (self.buddha_z - .4) * (1 - flat) + z * flat
-        self.z = z
-        self.inside = lambda cx, cy: x0 < cx < x1 and y0 < cy < y1
+        # 大佛園區和大牌樓前的平台，照 film/landmarks.py 修
+        landmarks.GX, landmarks.GY = X, Y
+        self.h = z
+        landmarks.level(self)
+        self.z = self.h
+        self.woods = np.zeros(X.shape, bool)
+        for w in WOODS:
+            self.woods |= inside(w, X, Y)
+
+    def inside_rect(self, cx, cy):
+        x0, x1, y0, y1 = RECT
+        return x0 < cx < x1 and y0 < cy < y1
 
     def height(self, x, y):
         i = min(max(bisect.bisect_right(self.xs, x) - 1, 0), len(self.xs) - 2)
@@ -153,27 +181,36 @@ class Ground:
             return z00 + u * (z10 - z00) + v * (z11 - z10)
         return z00 + v * (z01 - z00) + u * (z11 - z01)
 
+    def z_at(self, x, y):
+        """給 film/landmarks.py 用：可以吃單一點或陣列。"""
+        if np.ndim(x) == 0:
+            return self.height(float(x), float(y))
+        return np.array([self.height(a, b) for a, b in zip(np.ravel(x), np.ravel(y))]).reshape(np.shape(x))
+
     def build(self, k):
         nx, ny = len(self.xs), len(self.ys)
-        X, Y = np.meshgrid(self.xs, self.ys)
+        X, Y = self.X, self.Y
         verts = np.stack([X, Y, self.z], -1).reshape(-1, 3)
         idx = lambda i, j: j * nx + i
         faces = []
         for j in range(ny - 1):
             cy = (self.ys[j] + self.ys[j + 1]) / 2
             for i in range(nx - 1):
-                if self.inside((self.xs[i] + self.xs[i + 1]) / 2, cy):
+                if self.inside_rect((self.xs[i] + self.xs[i + 1]) / 2, cy):
                     continue
                 a, b, c, d = idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)
                 faces += [(a, b, c), (a, c, d)]
-        # 顏色：田、山上的樹、市區，靠近街角接到人行道色
-        field, forest, town, walk = srgb('#8d9663'), srgb('#4d6a3a'), srgb('#a7a196'), srgb('#b3ada2')
-        green = field + (forest - field) * smooth(35, 75, self.elev)[..., None]
-        col = green + (town - green) * smooth(.15, .7, self.urban)[..., None]
+        # 顏色：田、草坡、山上的樹林、市區，靠近街角接到人行道色；再加一點斑駁
+        rnd = np.random.default_rng(3)
+        field, grass, forest, town, walk = srgb('#8f9765'), srgb('#7b8a52'), srgb('#41602f'), srgb('#a39d92'), srgb('#b3ada2')
+        green = field + (grass - field) * smooth(28, 50, self.elev)[..., None]
+        green = green + (forest - green) * np.maximum(self.woods * .9, smooth(55, 110, self.elev) * .75)[..., None]
+        col = green + (town - green) * smooth(.15, .7, self.urban)[..., None] * (1 - self.woods[..., None] * .7)
+        col *= (1 + .06 * rnd.standard_normal(X.shape))[..., None]
         x0, x1, y0, y1 = RECT
         dist = np.hypot(np.maximum(np.maximum(x0 - X, X - x1), 0), np.maximum(np.maximum(y0 - Y, Y - y1), 0))
         col = walk + (col - walk) * smooth(0, 120, dist)[..., None]
-        col = col.reshape(-1, 3)
+        col = np.clip(col, 0, 1).reshape(-1, 3)
         me = bpy.data.meshes.new('far__far_ground__smooth')
         me.from_pydata(verts.tolist(), [], faces)
         attr = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
@@ -185,15 +222,84 @@ class Ground:
         bottom = float(self.z.min()) - 8
         rim = ([(x, self.ys[0]) for x in self.xs] + [(self.xs[-1], y) for y in self.ys[1:]]
                + [(x, self.ys[-1]) for x in self.xs[::-1][1:]] + [(self.xs[0], y) for y in self.ys[::-1][1:]])
-        with k.part('far'):
-            for a, b in zip(rim, rim[1:]):
-                n = (b[1] - a[1], a[0] - b[0], 0)
-                k.face([(a[0], a[1], bottom), (b[0], b[1], bottom), (b[0], b[1], self.height(*b)), (a[0], a[1], self.height(*a))], 'far_base', n)
+        for a, b in zip(rim, rim[1:]):
+            n = (b[1] - a[1], a[0] - b[0], 0)
+            k.face([(a[0], a[1], bottom), (b[0], b[1], bottom), (b[0], b[1], self.height(*b)), (a[0], a[1], self.height(*a))], 'far_base', n)
+
+
+class Land:
+    """film/landmarks.py 要的 land：高度、殿堂輪廓、參拜步道。"""
+
+    def __init__(self, g, temples):
+        self.g = g
+        self.ways = [{'id': osm, 'poly': poly} for osm, poly in temples]
+        self.h = g.z
+
+    def z(self, x, y):
+        return self.g.z_at(x, y)
+
+    def rings(self, e):
+        return [e['poly']]
+
+
+def walls(k, poly, z0, z1, mat):
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        k.face([(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)], mat, (b[1] - a[1], a[0] - b[0], 0))
+
+
+def shrink(poly, f):
+    cx, cy = sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly)
+    return [(cx + (p[0] - cx) * f, cy + (p[1] - cy) * f) for p in poly]
+
+
+def house(k, poly, zs, floors, height, rnd, near):
+    """一棟遠景房子：一樓店面、上面一層層窗、平屋頂；近的再加水塔、樓梯間、頂樓加蓋。"""
+    a = abs(area(poly))
+    if height:
+        h = height
+        floors = max(1, round((h - 3.4) / 3.1) + 1)
+    else:
+        floors = floors or (rnd.choice([1, 2]) if a < 45 else rnd.choice([2, 3, 3, 4, 4, 5]))
+        h = 3.4 + 3.1 * (floors - 1)
+    ox, oy = poly[0]
+    z0 = min(zs) - .6
+    ground = max(zs) - z0
+    top = ground + h + .8
+    p = [(q[0] - ox, q[1] - oy) for q in poly]
+    if area(p) < 0:
+        p = p[::-1]
+    wall = rnd.choice(WALLS)
+    with k.at(ox, oy, z0):
+        if near and floors >= 2 and a < 600 and rnd.random() < .8:
+            walls(k, p, 0, ground + 3.4, 'far_shop')
+            walls(k, p, ground + 3.4, top, wall)
+        else:
+            walls(k, p, 0, top, wall)
+        k.flat_poly(p, top, 'far_roof' if rnd.random() < .7 else 'far_roof_dark')
+        if not near or a < 30:
+            return
+        cx, cy = sum(q[0] for q in p) / len(p), sum(q[1] for q in p) / len(p)
+        r = rnd.random()
+        if r < .28 and a > 60:
+            # 頂樓加蓋的鐵皮屋
+            s = shrink(p, .82)
+            sheet = rnd.choice(SHEETS)
+            walls(k, s, top, top + 2.6, sheet)
+            k.flat_poly(s, top + 2.6, sheet)
+        elif floors >= 3 and r < .7:
+            w, d = rnd.uniform(2.2, 3.2), rnd.uniform(2.6, 3.6)
+            k.box(cx - w / 2, cx + w / 2, cy - d / 2, cy + d / 2, top, top + 2.7, 'far_roofbox', 'b')
+        if rnd.random() < .35:
+            tx, ty = cx + rnd.uniform(-1.5, 1.5), cy + rnd.uniform(-1.5, 1.5)
+            for i in range(rnd.choice([1, 1, 2])):
+                k.tube((tx + i * 1.7, ty, top + .3), (tx + i * 1.7, ty, top + 1.8), .68, 'far_tank', 7)
+                k.disc((tx + i * 1.7, ty, top + 1.8), .68, 'far_tank', (0, 0, 1), 7)
 
 
 def buildings(k, g, items):
-    n = 0
-    for bid, floors, height, flat in items:
+    """Overture 的房子；大佛園區裡的殿堂留給 film/landmarks.py。"""
+    n, temples = 0, []
+    for bid, floors, height, flat, osm in items:
         poly = [ll2l(flat[i + 1], flat[i]) for i in range(0, len(flat), 2)]
         clean = []
         for p in poly:
@@ -201,30 +307,23 @@ def buildings(k, g, items):
                 clean.append(p)
         if len(clean) > 3 and math.hypot(clean[0][0] - clean[-1][0], clean[0][1] - clean[-1][1]) < .6:
             clean.pop()
-        if len(clean) < 3:
+        if len(clean) < 3 or abs(area(clean)) < 8:
             continue
-        area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(clean, clean[1:] + clean[:1]))) / 2
-        if area < 8:
+        if osm in landmarks.TEMPLE:
+            temples.append((osm, tidy(clean)))
             continue
         x0, x1, y0, y1 = RECT
         if any(x0 - .5 < p[0] < x1 + .5 and y0 - .5 < p[1] < y1 + .5 for p in clean):
             continue
-        # 大佛四周是廣場，那裡的建築輪廓讓給大佛
-        if any(math.hypot(p[0] - g.buddha_xy[0], p[1] - g.buddha_xy[1]) < 40 for p in clean):
+        xs, ys = np.array([p[0] for p in clean]), np.array([p[1] for p in clean])
+        if landmarks.zone(xs, ys, 4).any() or min(math.dist(p, landmarks.BIG_ARCH) for p in clean) < 22 or min(math.dist(p, landmarks.RED_ARCH) for p in clean) < 14:
             continue
-        rnd = random.Random(bid)
-        if height:
-            h = height
-        else:
-            f = floors or (rnd.choice([1, 2]) if area < 45 else rnd.choice([2, 3, 3, 4, 4, 5]))
-            h = 3.4 + 3.1 * (f - 1)
         zs = [g.height(*p) for p in clean]
-        # 以第一個角為原點畫，牆面貼圖座標才不會大到壓縮後失真
-        ox, oy = clean[0]
-        with k.part('far'), k.at(ox, oy, 0):
-            k.prism([(p[0] - ox, p[1] - oy) for p in clean], min(zs) - .6, max(zs) + h + .8, rnd.choice(WALLS), 'far_roof')
+        near = math.hypot(xs.mean(), ys.mean()) < DETAIL
+        house(k, clean, zs, floors, height, random.Random(bid), near)
         n += 1
-    print('FAR_BUILDINGS', n)
+    print('FAR_BUILDINGS', n, 'TEMPLES', len(temples))
+    return temples
 
 
 def densify(line, step):
@@ -252,80 +351,223 @@ def roads(k, g, items):
         a, b = offset_line(line, -w), offset_line(line, w)
         lift = .12 + .01 * order.index(cls)
         mat = 'far_rail' if cls == 'rail' else 'far_road_major' if major else 'far_road'
-        # 一條路一個共用頂點的長條，相鄰兩格共用邊，省一半頂點
+        # 一條路一個共用頂點的長條，相鄰兩格共用邊，省一半頂點；園區裡的路由園區自己做
         keep = []
         for i in range(len(line) - 1):
             cx, cy = (a[i][0] + b[i + 1][0]) / 2, (a[i][1] + b[i + 1][1]) / 2
-            keep.append(not (x0 - 2 < cx < x1 + 2 and y0 - 2 < cy < y1 + 2) and max(abs(cx), abs(cy)) < HALF - 5)
+            keep.append(not (x0 - 2 < cx < x1 + 2 and y0 - 2 < cy < y1 + 2) and max(abs(cx), abs(cy)) < HALF - 5
+                        and not landmarks.zone(np.array(cx), np.array(cy), 2))
         if not any(keep):
             continue
         verts = [(p[0], p[1], g.height(*p) + lift) for pair in zip(a, b) for p in pair]
         faces = [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(len(line) - 1) if keep[i]]
-        with k.part('far'):
-            k.solid(verts, faces, mat)
+        k.solid(verts, faces, mat)
 
 
-def ellipsoid(k, c, r, mat, rot=(0, 0, 0), seg=(18, 10)):
-    m = Euler([math.radians(a) for a in rot]).to_matrix()
-    nu, nv = seg
-    verts = []
-    for j in range(nv + 1):
-        t = math.pi * j / nv
-        for i in range(nu):
-            p = 2 * math.pi * i / nu
-            v = Vector((math.sin(t) * math.cos(p) * r[0], math.sin(t) * math.sin(p) * r[1], math.cos(t) * r[2]))
-            verts.append(tuple(Vector(c) + m @ v))
-    faces = [(j * nu + i, j * nu + (i + 1) % nu, (j + 1) * nu + (i + 1) % nu, (j + 1) * nu + i) for j in range(nv) for i in range(nu)]
-    k.solid(verts, faces, mat)
+# ---- 樹 ----
+def tree_mesh(name, seed, canopy):
+    """低面數的樹：一根樹幹、兩三團樹冠。"""
+    import bmesh
+    rnd = random.Random(seed)
+    bm = bmesh.new()
+    trunk = bmesh.ops.create_cone(bm, segments=5, radius1=.32, radius2=.22, depth=2.6)['verts']
+    for v in trunk:
+        v.co.z += 1.3
+    for i in range(rnd.choice([2, 3])):
+        ball = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1)['verts']
+        r, cx, cy, cz = rnd.uniform(2.0, 2.8), rnd.uniform(-1.1, 1.1), rnd.uniform(-1.1, 1.1), rnd.uniform(3.6, 5.0)
+        for v in ball:
+            n = v.co.normalized()
+            bump = 1 + .16 * math.sin(n.x * 5 + seed) * math.cos(n.y * 4 + i)
+            v.co.x, v.co.y, v.co.z = cx + n.x * r * bump, cy + n.y * r * bump, cz + n.z * r * .78 * bump
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(bpy.data.materials['far_trunk'])
+    me.materials.append(bpy.data.materials[canopy])
+    for p in me.polygons:
+        p.material_index = 1 if min(me.vertices[i].co.z for i in p.vertices) > 2.0 else 0
+        p.use_smooth = True
+    return me
 
 
-def buddha(k, g, xy):
-    """八卦山大佛的簡化造型：蓮花座加坐佛，自蓮座底到頭頂約 22 公尺（觀光署：七丈二尺）。"""
-    face = {'W': (-1, 0), 'S': (0, -1)}[BUDDHA_FACE]
-    fx, fy = face[0] * C + face[1] * S, -face[0] * S + face[1] * C
-    deg = math.degrees(math.atan2(fy, fx)) - 90
-    z0 = g.buddha_z + 1.0
-    with k.part('far'), k.at(xy[0], xy[1], z0, deg):
-        # 平台
-        oct8 = [(14 * math.cos(math.pi / 8 + i * math.pi / 4), 14 * math.sin(math.pi / 8 + i * math.pi / 4)) for i in range(8)]
-        k.prism(oct8, -3.5, 0, 'far_stone')
-        # 蓮花座
-        drum = [(7.0 * math.cos(i * math.pi / 12), 7.0 * math.sin(i * math.pi / 12)) for i in range(24)]
-        k.prism(drum, 0, 1.1, 'far_gold')
-        for ring, (n, rad, z, tilt, size) in enumerate(((16, 6.6, 2.0, 32, (1.7, .9, 1.7)), (16, 6.0, 3.1, 48, (1.5, .8, 1.5)))):
-            for i in range(n):
-                a = 360 * (i + ring * .5) / n
-                ar = math.radians(a)
-                ellipsoid(k, (rad * math.cos(ar), rad * math.sin(ar), z), size, 'far_gold', (0, tilt, a), (10, 6))
-        top = [(6.6 * math.cos(i * math.pi / 12), 6.6 * math.sin(i * math.pi / 12)) for i in range(24)]
-        k.prism(top, 3.4, 4.0, 'far_gold')
-        # 盤腿、身體
-        m = 'far_buddha'
-        ellipsoid(k, (0, 1.0, 5.6), (6.6, 4.0, 2.0), m)
-        for sx in (-1, 1):
-            ellipsoid(k, (sx * 4.6, 2.4, 5.4), (2.2, 2.1, 1.8), m)
-        ellipsoid(k, (0, -.3, 9.2), (4.3, 3.0, 3.8), m)
-        ellipsoid(k, (0, -.4, 12.6), (4.5, 2.7, 3.3), m)
-        for sx in (-1, 1):
-            ellipsoid(k, (sx * 3.6, -.4, 14.2), (1.9, 1.8, 1.6), m)
-            k.tube((sx * 4.4, -.4, 14.0), (sx * 5.0, .6, 10.2), 1.3, m, 12, r1=1.2)
-            ellipsoid(k, (sx * 5.0, .6, 10.2), (1.25, 1.25, 1.25), m, seg=(12, 8))
-            k.tube((sx * 5.0, .6, 10.2), (sx * 1.6, 2.6, 8.0), 1.15, m, 12, r1=1.0)
-        ellipsoid(k, (0, 2.7, 7.9), (2.4, 1.4, .8), m)
-        # 頭
-        k.tube((0, -.4, 14.6), (0, -.3, 16.5), 1.35, m, 12)
-        ellipsoid(k, (0, 0, 17.9), (1.95, 2.15, 2.45), m, seg=(20, 12))
-        ellipsoid(k, (0, -.25, 18.9), (2.02, 2.1, 1.95), m, seg=(20, 10))
-        ellipsoid(k, (0, -.25, 20.6), (1.1, 1.1, 1.25), m, seg=(14, 8))
-        ellipsoid(k, (0, 2.1, 17.8), (.3, .35, .6), m, seg=(8, 6))
-        for sx in (-1, 1):
-            ellipsoid(k, (sx * 2.0, -.2, 17.4), (.35, .6, 1.45), m, seg=(10, 8))
+def trees(g, occupied):
+    """樹林照 film/geo.py 手描的範圍種密一點，其他沒蓋房子的坡地種疏一點。"""
+    kinds = [tree_mesh(f'far_tree_{i}', i, m) for i, m in enumerate(('far_canopy', 'far_canopy_dark', 'far_canopy_light', 'far_canopy'))]
+    rnd = random.Random(5)
+    holder = bpy.data.objects.new('far_trees', None)
+    bpy.context.scene.collection.objects.link(holder)
+    pts = []
+    for step, test in ((9.0, 'woods'), (14.0, 'hill')):
+        for x in np.arange(-HALF + 20, HALF - 20, step):
+            for y in np.arange(-HALF + 20, HALF - 20, step):
+                px, py = x + rnd.uniform(-.45, .45) * step, y + rnd.uniform(-.45, .45) * step
+                if math.hypot(px, py) > 2600 or g.inside_rect(px, py):
+                    continue
+                j = min(bisect.bisect_right(g.ys, py), len(g.ys) - 1)
+                i = min(bisect.bisect_right(g.xs, px), len(g.xs) - 1)
+                wood, urb, elev = g.woods[j, i], g.urban[j, i], g.elev[j, i]
+                if test == 'woods' and not wood or test == 'hill' and (wood or urb > .05 or elev < 32):
+                    continue
+                if landmarks.zone(np.array(px), np.array(py), 3) or occupied(px, py):
+                    continue
+                pts.append((px, py))
+    for px, py in pts:
+        ob = bpy.data.objects.new('far_tree', rnd.choice(kinds))
+        s = rnd.uniform(.75, 1.25)
+        ob.location, ob.rotation_euler, ob.scale = (px, py, g.height(px, py) - .3), (0, 0, rnd.uniform(0, 6.28)), (s, s, s * rnd.uniform(.85, 1.15))
+        bpy.context.scene.collection.objects.link(ob)
+        ob.parent = holder
+    print('FAR_TREES', len(pts))
+
+
+def occupancy(items, roads_items):
+    """房子和路佔掉的格子（6 公尺一格），樹不要種在上面。"""
+    res = 6.0
+    grid = set()
+    for *_, flat, _ in items:
+        poly = [ll2l(flat[i + 1], flat[i]) for i in range(0, len(flat), 2)]
+        xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+        for i in range(int(min(xs) // res), int(max(xs) // res) + 1):
+            for j in range(int(min(ys) // res), int(max(ys) // res) + 1):
+                cx, cy = (i + .5) * res, (j + .5) * res
+                if inside(poly, np.array(cx), np.array(cy)) or any(i == int(x // res) and j == int(y // res) for x, y in poly):
+                    grid.add((i, j))
+    for cls, flat in roads_items:
+        for x, y in densify([ll2l(flat[i + 1], flat[i]) for i in range(0, len(flat), 2)], 4):
+            grid.add((int(x // res), int(y // res)))
+    return lambda x, y: any((int(x // res) + a, int(y // res) + b) in grid for a in (-1, 0, 1) for b in (-1, 0, 1))
+
+
+# ---- 大佛園區 ----
+def buddha_mesh(mat):
+    """film/buddha.py 的雕像，格子放粗一點給網頁用，螺髻用低面數的球。"""
+    v, tri, quad = statue.buddha(voxel=.09, head_voxel=.06)
+    faces = [f[::-1] for f in tri.tolist()] + [f[::-1] for f in quad.tolist()]
+    v = v.tolist()
+    import bmesh
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1)
+    bv, bf = [tuple(p.co) for p in bm.verts], [[p.index for p in f.verts] for f in bm.faces]
+    bm.free()
+    for x, y, z, r in statue.curls():
+        o = len(v)
+        v += [(x + a * r, y + b * r, z + c * r) for a, b, c in bv]
+        faces += [[o + i for i in f] for f in bf]
+    me = bpy.data.meshes.new('buddha')
+    me.from_pydata(v, [], faces)
+    me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
+    me.materials.append(mat)
+    me.update()
+    return me
+
+
+def decimate(ob, ratio):
+    """把物件的網格減面後換成新的網格；共用同一個網格的物件一起換。"""
+    if ratio >= 1:
+        return
+    old = ob.data
+    mod = ob.modifiers.new('dec', 'DECIMATE')
+    mod.ratio = ratio
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    ob.modifiers.remove(mod)
+    for o in bpy.data.objects:
+        if o.data == old:
+            o.data = me
+    me.name = old.name
+
+
+def precinct(k, g, temples, mats):
+    """八卦山大佛園區、兩座牌樓：直接用 film/landmarks.py，雕像換成網頁用的面數。"""
+    land = Land(g, temples)
+    landmarks.clear([], land)
+    real = sculpt.make_object
+    sculpt.make_object = lambda name, key, mat, extra=(): buddha_mesh(mat) if key == 'buddha' else real(name, key, mat, extra)
+    try:
+        landmarks.precinct(k, land, mats)
+        landmarks.big_arch(k, land)
+        landmarks.red_arch(k, land)
+    finally:
+        sculpt.make_object = real
+    # 雕像、石獅、立像、椰子樹：同一個網格的物件掛在同一個空物件下，匯出成 GPU instancing
+    targets = {'buddha': 70000, 'lion': 2500, 'saint': 500, 'saint_gold': 3000}
+    done = set()
+    groups = {}
+    for ob in list(bpy.data.objects):
+        if ob.type != 'MESH' or ob.name.startswith('far') or ob.data.name in done:
+            continue
+        done.add(ob.data.name)
+        key = ob.data.name.split('.')[0]
+        tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+        want = targets.get(key, 900 if key.startswith('palm') else None)
+        if want and tris > want:
+            decimate(ob, want / tris)
+    for ob in list(bpy.data.objects):
+        if ob.type == 'MESH' and not ob.name.startswith('far'):
+            groups.setdefault(ob.data.name, []).append(ob)
+    for name, obs in groups.items():
+        if len(obs) > 1:
+            holder = bpy.data.objects.new(f'far_{name}s', None)
+            bpy.context.scene.collection.objects.link(holder)
+            for ob in obs:
+                ob.parent = holder
+
+
+# ---- 材質 ----
+def texture(name, n, draw):
+    v = draw(*(np.mgrid[0:n, 0:n] / n)[::-1])
+    img = bpy.data.images.new(name, n, n)
+    img.pixels.foreach_set(np.dstack([v, v, v, np.ones_like(v)]).ravel().tolist())
+    img.pack()
+    return img
+
+
+def facade(x, y):
+    """4 間 × 4 層窗的立面，一格 12.4 公尺。灰階，顏色由牆的材質決定。窗的位置要跟網頁的夜燈貼圖一樣。"""
+    fx, fy = (x * 4) % 1, (y * 4) % 1
+    win = (fx > .14) & (fx < .86) & (fy > .30) & (fy < .80)
+    v = np.where(win, .40 + .07 * (fy > .55), .96)
+    v = np.where((fy > .24) & (fy < .30) & (fx > .08) & (fx < .92), .78, v)
+    return v - .05 * ((np.floor(x * 4) + np.floor(y * 4) * 3) % 4 == 0) * win
+
+
+def shopfront(x, y):
+    """一樓店面：上緣招牌、中間鐵捲門或玻璃，一格 9.6 公尺三間。底部是埋進地面的部分。"""
+    fx = (x * 3) % 1
+    bay = np.floor(x * 3) % 3
+    v = np.full(x.shape, .9)
+    v = np.where((y > .20) & (y < .78) & (fx > .06) & (fx < .94), np.where(bay == 1, .62 + .08 * ((y * 40) % 1 > .5), .32), v)
+    v = np.where((y > .80) & (y < .95) & (fx > .03) & (fx < .97), .55 + .3 * (bay == 2), v)
+    return v
+
+
+def facade_glow(x, y):
+    """晚上亮著的窗：跟 facade 同樣的格子，三成多的窗亮，亮度不一。"""
+    fx, fy = (x * 4) % 1, (y * 4) % 1
+    cell = np.floor(x * 4) + np.floor(y * 4) * 4
+    lit = np.random.default_rng(11).random(16)[cell.astype(int) % 16]
+    win = (fx > .14) & (fx < .86) & (fy > .30) & (fy < .80)
+    return np.where(win & (lit > .62), .3 + .7 * lit, 0)
+
+
+def shop_glow(x, y):
+    fx = (x * 3) % 1
+    bay = np.floor(x * 3) % 3
+    v = np.where((y > .20) & (y < .78) & (fx > .06) & (fx < .94) & (bay != 0), .9, 0)
+    return np.where((y > .80) & (y < .95) & (fx > .03) & (fx < .97), 1.0, v)
 
 
 def make_materials():
+    """遠景自己的材質，加上 film/look.py 和 materials.py 的顏色（園區用）。名稱跟 base 一樣的，網頁會改用 base 的。"""
+    images = {'far_wall': texture('far_facade', 256, facade), 'far_shop': texture('far_shopfront', 256, shopfront)}
+    # 夜燈貼圖接在發光上；亮度由網頁依時段調，白天是 0
+    glows = {'far_wall': texture('far_facade_glow', 128, facade_glow), 'far_shop': texture('far_shop_glow', 128, shop_glow)}
+    table = {k: (v[0], v[1], v[2]) for k, v in materials.TABLE.items()}
+    table.update({k: (v[0], v[1], v[2]) for k, v in look.EXTRA.items()})
+    table['foliage'] = ('#4f6e36', .9, 0)
+    table.update({k: (v[0], v[1], v[2]) for k, v in TABLE.items()})
     mats = {}
-    facade = None
-    for name, (hexcode, rough, metal, rep) in TABLE.items():
+    for name, (hexcode, rough, metal) in table.items():
         m = bpy.data.materials.new(name)
         m.use_nodes = True
         nt = m.node_tree
@@ -334,51 +576,46 @@ def make_materials():
         b.inputs['Metallic'].default_value = metal
         col = list(srgb(hexcode)) + [1]
         m.diffuse_color = col
+        img = next((im for pre, im in images.items() if name.startswith(pre)), None)
         if name == 'far_ground':
             ca = nt.nodes.new('ShaderNodeVertexColor')
             ca.layer_name = 'Col'
             nt.links.new(ca.outputs['Color'], b.inputs['Base Color'])
-        elif name.startswith('far_wall'):
-            facade = facade or facade_image()
-            t = nt.nodes.new('ShaderNodeTexImage'); t.image = facade
+        elif img:
+            t = nt.nodes.new('ShaderNodeTexImage'); t.image = img
             mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'
             mix.inputs['Factor'].default_value = 1
             a, bb = [s for s in mix.inputs if s.type == 'RGBA']
             nt.links.new(t.outputs['Color'], a); bb.default_value = col
             nt.links.new([s for s in mix.outputs if s.type == 'RGBA'][0], b.inputs['Base Color'])
+            glow = next(im for pre, im in glows.items() if name.startswith(pre))
+            e = nt.nodes.new('ShaderNodeTexImage'); e.image = glow
+            nt.links.new(e.outputs['Color'], b.inputs['Emission Color'])
+            b.inputs['Emission Strength'].default_value = 1.0
         else:
             b.inputs['Base Color'].default_value = col
         mats[name] = m
-    return mats
-
-
-def facade_image(n=128):
-    """一層樓一格的窗戶貼圖：灰階，顏色由牆的材質決定。"""
-    y, x = np.mgrid[0:n, 0:n] / n
-    win = (x > .16) & (x < .84) & (y > .32) & (y < .82)
-    v = np.where(win, .42 + .08 * (y > .57), .97)
-    v = np.where((y > .26) & (y < .32) & (x > .1) & (x < .9), .8, v)
-    img = bpy.data.images.new('far_facade', n, n)
-    img.pixels.foreach_set(np.dstack([v, v, v, np.ones_like(v)]).ravel().tolist())
-    img.pack()
-    return img
+    uv = dict(materials.UV_SCALE)
+    uv.update({k: v[4] for k, v in look.EXTRA.items()})
+    uv.update({k: v[3] for k, v in TABLE.items()})
+    return mats, uv
 
 
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     terrain = Terrain(os.path.join(ROOT, 'data', 'terrain.npz'))
     data = json.load(open(os.path.join(ROOT, 'data', 'region.json')))
-    uv = {k: v[3] for k, v in TABLE.items()}
+    mats, uv = make_materials()
     k = Kit(uv)
-    bxy = ll2l(*BUDDHA)
-    g = Ground(terrain, bxy)
-    print('HOME_ELEV', round(g.h0, 1), 'BUDDHA_XY', [round(c, 1) for c in bxy], 'BUDDHA_Z', round(g.buddha_z, 1),
-          'DIST', round(math.hypot(*bxy)), 'BEARING', round(math.degrees(math.atan2(*ll_delta(BUDDHA)))) % 360)
-    g.build(k)
-    buildings(k, g, data['buildings'])
-    roads(k, g, data['roads'])
-    buddha(k, g, bxy)
-    mats = make_materials()
+    g = Ground(terrain)
+    bx, by = landmarks.BUDDHA
+    print('BUDDHA_XY', round(bx, 1), round(by, 1), 'SEAT_Z', landmarks.TOP + 5.0, 'DIST', round(math.hypot(bx, by)))
+    with k.part('far'):
+        g.build(k)
+        temples = buildings(k, g, data['buildings'])
+        roads(k, g, data['roads'])
+        precinct(k, g, temples, mats)
+    trees(g, occupancy(data['buildings'], data['roads']))
     k.flush(mats)
     me = g.mesh
     me.materials.append(mats['far_ground'])
@@ -387,23 +624,15 @@ def build():
     return g
 
 
-def ll_delta(ll):
-    """從老家看過去的 (東, 北) 公尺，用來算方位角。"""
-    hx, hy = l2ll(0.0, 0.0)
-    return (ll[1] - hy) * KX, (ll[0] - hx) * KY
-
-
 def export(path):
     for o in bpy.data.objects:
-        o.select_set(o.type == 'MESH')
-    tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.data.objects if o.type == 'MESH')
+        o.select_set(True)
+    tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.data.objects if o.type == 'MESH' and o.parent is None)
     bpy.ops.export_scene.gltf(
         filepath=path, export_format='GLB', use_selection=True, export_apply=True, export_image_format='WEBP', export_image_quality=82,
-        export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=6,
-        export_draco_position_quantization=18, export_draco_normal_quantization=10,
-        export_draco_texcoord_quantization=12, export_draco_color_quantization=10,
+        export_gpu_instances=True,
     )
-    print('GLB far TRIS', tris, 'MB', round(os.path.getsize(path) / 1e6, 1))
+    print('GLB far TRIS(不含 instancing)', tris, 'MB', round(os.path.getsize(path) / 1e6, 1))
 
 
 if __name__ == '__main__':
