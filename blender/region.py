@@ -30,7 +30,7 @@ import landmarks  # noqa: E402
 import look  # noqa: E402
 import materials  # noqa: E402
 import sculpt  # noqa: E402
-from city import tidy  # noqa: E402
+from city import FLOOR, gable, pick, split_row, tidy  # noqa: E402
 from geo import GROUND0, WOODS, inside  # noqa: E402
 import kit  # noqa: E402
 from kit import Kit  # noqa: E402
@@ -47,19 +47,19 @@ HALF = 4500                                   # 地形是 ±4.5 公里的正方�
 # 國聲廣播電台：Overture 地點資料（24.079296, 120.548041），溫泉路 35 號。紅白相間的中波天線，高度是估的
 RADIO = (24.079296, 120.548041)
 MAST_H = 64.0
-DETAIL = 1100                                 # 這個距離內的房子才加店面、水塔、頂樓加蓋
+DETAIL = 700                                  # 這個距離內的房子才切成一間間、加店面、水塔、頂樓加蓋（再遠看不出來，檔案卻大很多）
 
 # 名稱: (顏色 sRGB, 粗糙度, 金屬度, 貼圖每次重複的公尺數)；貼圖在 make_materials 裡畫
 TABLE = {
     'far_ground': ('#ffffff', .95, 0, 1),     # 顏色在頂點色
     'far_base': ('#4a3b30', .95, 0, 1),
-    'far_wall_1': ('#d9d4c8', .9, 0, 12.4),
-    'far_wall_2': ('#cfc5ae', .9, 0, 12.4),
-    'far_wall_3': ('#b8b3a8', .9, 0, 12.4),
-    'far_wall_4': ('#e4e0d6', .9, 0, 12.4),
-    'far_wall_5': ('#bfa98a', .9, 0, 12.4),
-    'far_wall_6': ('#a9aaa6', .9, 0, 12.4),
-    'far_wall_7': ('#c9b8b0', .9, 0, 12.4),
+    'far_wall_1': ('#d9d4c8', .9, 0, 12.8),
+    'far_wall_2': ('#cfc5ae', .9, 0, 12.8),
+    'far_wall_3': ('#b8b3a8', .9, 0, 12.8),
+    'far_wall_4': ('#e4e0d6', .9, 0, 12.8),
+    'far_wall_5': ('#bfa98a', .9, 0, 12.8),
+    'far_wall_6': ('#a9aaa6', .9, 0, 12.8),
+    'far_wall_7': ('#c9b8b0', .9, 0, 12.8),
     'far_shop': ('#d6d0c4', .8, 0, 9.6),
     'far_roof': ('#9a958a', .95, 0, 1),
     'far_roof_dark': ('#7d796f', .95, 0, 1),
@@ -81,6 +81,8 @@ TABLE = {
 }
 WALLS = ['far_wall_1', 'far_wall_1', 'far_wall_2', 'far_wall_3', 'far_wall_4', 'far_wall_4', 'far_wall_5', 'far_wall_6', 'far_wall_7']
 SHEETS = ['far_sheet_blue', 'far_sheet_blue', 'far_sheet_green', 'far_sheet_red', 'far_sheet_white']
+# 鐵皮廠房的牆：波浪板，顏色跟 film/city.py 的 SHEETS 差不多
+SHEET_WALLS = ['metal_grey', 'metal_grey', 'metal_cream', 'sheet_green', 'sheet_blue', 'sheet_white']
 ROAD_W = {'motorway': 24, 'trunk': 18, 'primary': 16, 'secondary': 12, 'tertiary': 9, 'residential': 6, 'unclassified': 5,
           'living_street': 4, 'unknown': 4, 'rail': 5}
 
@@ -343,29 +345,30 @@ def shrink(poly, f):
     return [(cx + (p[0] - cx) * f, cy + (p[1] - cy) * f) for p in poly]
 
 
-def house(k, poly, zs, floors, height, rnd, near):
-    """一棟遠景房子：一樓店面、上面一層層窗、平屋頂；近的再加水塔、樓梯間、頂樓加蓋。"""
+def house(k, poly, zs, floors, rnd, near, wall, roof='flat'):
+    """一棟遠景房子，樓高照 film/city.py 每層 3.2 公尺：一樓店面、上面一層層窗；平屋頂的近處再加水塔、樓梯間、頂樓加蓋。"""
     a = abs(area(poly))
-    if height:
-        h = height
-        floors = max(1, round((h - 3.4) / 3.1) + 1)
-    else:
-        floors = floors or (rnd.choice([1, 2]) if a < 45 else rnd.choice([2, 3, 3, 4, 4, 5]))
-        h = 3.4 + 3.1 * (floors - 1)
+    h = floors * FLOOR + .5
     ox, oy = poly[0]
     z0 = min(zs) - .6
     ground = max(zs) - z0
-    top = ground + h + .8
+    top = ground + h
     p = [(q[0] - ox, q[1] - oy) for q in poly]
     if area(p) < 0:
         p = p[::-1]
-    wall = rnd.choice(WALLS)
     with k.at(ox, oy, z0):
+        # 貼圖從路面起算，窗才會一層對一層；埋在地下的那截跟一樓接成同一面牆，省一圈面
         if near and floors >= 2 and a < 600 and rnd.random() < .8:
-            walls(k, p, 0, ground + 3.4, 'far_shop')
-            walls(k, p, ground + 3.4, top, wall)
+            with k.at(0, 0, ground):
+                walls(k, p, -ground, FLOOR, 'far_shop')
+            with k.at(0, 0, ground + FLOOR):
+                walls(k, p, 0, h - FLOOR, wall)
         else:
-            walls(k, p, 0, top, wall)
+            with k.at(0, 0, ground):
+                walls(k, p, -ground, h, wall)
+        if roof == 'gable':
+            gable(k, p, top, rnd.choice(['roof_tile'] * 2 + SHEETS), 1.6 if a < 300 else 2.2)
+            return
         k.flat_poly(p, top, 'far_roof' if rnd.random() < .7 else 'far_roof_dark')
         if not near or a < 30:
             return
@@ -387,10 +390,45 @@ def house(k, poly, zs, floors, height, rnd, near):
                 k.disc((tx + i * 1.7, ty, top + 1.8), .68, 'far_tank', (0, 0, 1), 7)
 
 
+def place(k, g, poly, floors, height, cls, rnd):
+    """照 film/city.py 的估法決定樓層和樣子：連棟街屋切成約 4.5 公尺一間、大的一層樓是鐵皮廠房、roof 是鐵皮棚子。"""
+    size = abs(area(poly))
+    near = math.hypot(*[sum(c) / len(poly) for c in zip(*poly)]) < DETAIL
+    kind = cls or 'yes'
+    tags = {'building': kind}
+    if floors:
+        tags['building:levels'] = floors
+    elif height:
+        tags['building:levels'] = max(1, round((height - .5) / FLOOR))
+    f0 = pick(tags, size, rnd)
+    zs = [g.height(*q) for q in poly]
+    if kind in ('roof', 'carport'):
+        z = max(zs) + 4
+        sheet = rnd.choice(SHEETS)
+        k.flat_poly(poly if area(poly) > 0 else poly[::-1], z, sheet)
+        for q in poly[::max(1, len(poly) // 6)]:
+            k.tube((q[0], q[1], g.height(*q) - .2), (q[0], q[1], z), .1, 'metal_grey', 5)
+        return 1
+    # 連棟街屋只在近處切開；遠處切了也看不出來，檔案卻會大一倍
+    split = near and kind in ('yes', 'residential', 'terrace', 'house', 'commercial', 'retail') and f0 < 6
+    same = rnd.random() < .45
+    wall = rnd.choice(WALLS)
+    n = 0
+    for part in split_row(poly, rnd) if split else [poly]:
+        f = f0 if same or not split else max(1, f0 + rnd.choice([-1, 0, 0, 1]))
+        w = wall if same else rnd.choice(WALLS)
+        roof = 'gable' if f == 1 and size < 300 and rnd.random() < .6 else 'flat'
+        if f == 1 and size > 250:
+            w, roof = rnd.choice(SHEET_WALLS), 'gable'
+        house(k, part, [g.height(*q) for q in part], f, rnd, near, w, roof)
+        n += 1
+    return n
+
+
 def buildings(k, g, items):
     """Overture 的房子；大佛園區裡的殿堂留給 film/landmarks.py。"""
     n, temples = 0, []
-    for bid, floors, height, flat, osm in items:
+    for bid, floors, height, flat, osm, cls in items:
         poly = [ll2l(flat[i + 1], flat[i]) for i in range(0, len(flat), 2)]
         clean = []
         for p in poly:
@@ -409,10 +447,7 @@ def buildings(k, g, items):
         xs, ys = np.array([p[0] for p in clean]), np.array([p[1] for p in clean])
         if landmarks.zone(xs, ys, 4).any() or min(math.dist(p, landmarks.BIG_ARCH) for p in clean) < 22 or min(math.dist(p, landmarks.RED_ARCH) for p in clean) < 14:
             continue
-        zs = [g.height(*p) for p in clean]
-        near = math.hypot(xs.mean(), ys.mean()) < DETAIL
-        house(k, clean, zs, floors, height, random.Random(bid), near)
-        n += 1
+        n += place(k, g, clean, floors, height, cls, random.Random(bid))
     print('FAR_BUILDINGS', n, 'TEMPLES', len(temples))
     return temples
 
@@ -518,7 +553,7 @@ def occupancy(items, roads_items):
     """房子和路佔掉的格子（6 公尺一格），樹不要種在上面。"""
     res = 6.0
     grid = set()
-    for *_, flat, _ in items:
+    for _, _, _, flat, *_ in items:
         poly = [ll2l(flat[i + 1], flat[i]) for i in range(0, len(flat), 2)]
         xs, ys = [p[0] for p in poly], [p[1] for p in poly]
         for i in range(int(min(xs) // res), int(max(xs) // res) + 1):
@@ -646,7 +681,7 @@ def texture(name, n, draw):
 
 
 def facade(x, y):
-    """4 間 × 4 層窗的立面，一格 12.4 公尺。灰階，顏色由牆的材質決定。窗的位置要跟網頁的夜燈貼圖一樣。"""
+    """4 間 × 4 層窗的立面，一格 12.8 公尺（每層 3.2）。灰階，顏色由牆的材質決定。窗的位置要跟網頁的夜燈貼圖一樣。"""
     fx, fy = (x * 4) % 1, (y * 4) % 1
     win = (fx > .14) & (fx < .86) & (fy > .30) & (fy < .80)
     v = np.where(win, .40 + .07 * (fy > .55), .96)
@@ -655,12 +690,12 @@ def facade(x, y):
 
 
 def shopfront(x, y):
-    """一樓店面：上緣招牌、中間鐵捲門或玻璃，一格 9.6 公尺三間。底部是埋進地面的部分。"""
+    """一樓店面：一格 9.6 公尺三間，一樓 3.2 公尺高只用到下面三分之一：鐵捲門或玻璃、上緣招牌。"""
     fx = (x * 3) % 1
     bay = np.floor(x * 3) % 3
     v = np.full(x.shape, .9)
-    v = np.where((y > .20) & (y < .78) & (fx > .06) & (fx < .94), np.where(bay == 1, .62 + .08 * ((y * 40) % 1 > .5), .32), v)
-    v = np.where((y > .80) & (y < .95) & (fx > .03) & (fx < .97), .55 + .3 * (bay == 2), v)
+    v = np.where((y > .01) & (y < .25) & (fx > .06) & (fx < .94), np.where(bay == 1, .62 + .08 * ((y * 120) % 1 > .5), .32), v)
+    v = np.where((y > .265) & (y < .32) & (fx > .03) & (fx < .97), .55 + .3 * (bay == 2), v)
     return v
 
 
@@ -676,8 +711,8 @@ def facade_glow(x, y):
 def shop_glow(x, y):
     fx = (x * 3) % 1
     bay = np.floor(x * 3) % 3
-    v = np.where((y > .20) & (y < .78) & (fx > .06) & (fx < .94) & (bay != 0), .9, 0)
-    return np.where((y > .80) & (y < .95) & (fx > .03) & (fx < .97), 1.0, v)
+    v = np.where((y > .01) & (y < .25) & (fx > .06) & (fx < .94) & (bay != 0), .9, 0)
+    return np.where((y > .265) & (y < .32) & (fx > .03) & (fx < .97), 1.0, v)
 
 
 def make_materials():

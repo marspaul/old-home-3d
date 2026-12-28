@@ -40,6 +40,20 @@ h1 { margin: 0; font-size: 34px; line-height: 1.2; } .lead { margin: 8px 0 18px;
 #stations button[aria-checked=true] { background: var(--yellow); border-color: var(--yellow); }
 #go { width: 100%; height: 54px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 18px; font-weight: 700; } #go:disabled { opacity: .6; cursor: default; }
 .keys { font-size: 13.5px; line-height: 1.75; margin: 14px 0 0; } details { font-size: 12.5px; margin-top: 10px; line-height: 1.6; } details p { margin: 6px 0 0; }
+/* 進到新地方時從上面降下來的綠色路牌 */
+#sign { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translate(-50%, -140%); max-width: min(440px, 56vw); min-width: 180px; padding: 8px 34px 7px; text-align: center; color: #fff; background: #0c6b45; border-radius: 9px; box-shadow: inset 0 0 0 3px #0c6b45, inset 0 0 0 5px #f4f6f2, 0 6px 18px rgba(0, 0, 0, .32); transition: transform .55s cubic-bezier(.2, .9, .3, 1.15), opacity .4s; opacity: 0; }
+#sign::before, #sign::after { content: ""; position: absolute; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff, #aab3ad 60%, #6d7671); }
+#sign::before { left: 13px; } #sign::after { right: 13px; }
+#sign.show { transform: translate(-50%, 0); opacity: 1; }
+#sign b { display: block; font-size: 30px; line-height: 1.2; letter-spacing: .12em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #sign small { display: block; font-size: 13px; font-weight: 700; letter-spacing: .04em; font-family: "Helvetica Neue", Arial, sans-serif; } #sign small:empty { display: none; }
+#sign.gold { background: #b07a06; box-shadow: inset 0 0 0 3px #b07a06, inset 0 0 0 5px #fff6d6, 0 6px 22px rgba(0, 0, 0, .35); }
+.speed em { display: block; font-style: normal; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-bottom: 4px; } .speed em:empty { display: none; }
+#count { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); font-size: 120px; font-weight: 800; color: #fff; text-shadow: 0 4px 24px rgba(0, 0, 0, .55); pointer-events: none; }
+#count:empty { display: none; } #count.pop { animation: pop .9s ease-out; }
+@keyframes pop { from { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } 25% { opacity: 1; } to { transform: translate(-50%, -50%) scale(1); } }
+#best { margin: -4px 0 12px; font-size: 13.5px; line-height: 1.5; } #best:empty { display: none; }
+.coarse #toast { top: 96px; }
 @media (max-width: 700px) { .tools { flex-direction: column; } .tools button { height: 38px; padding: 0 10px; font-size: 13px; } .coarse .speed { top: 238px; right: 20px; } .coarse .speed b { font-size: 36px; } .coarse #toast { top: 180px; left: 18px; transform: none; text-align: left; } .coarse #toast.show { transform: none; } }
 @media (max-height: 520px) { #start { align-items: start; } .coarse .map { width: 104px; } .coarse .map canvas { width: 104px; height: 104px; } }
-@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+@media (max-width: 700px) { .coarse #sign { top: 34vh; } #sign { max-width: 52vw; min-width: 0; padding: 6px 24px 5px; } #sign b { font-size: 22px; } #sign::before { left: 9px; } #sign::after { right: 9px; } #count { font-size: 88px; } }
+@media (prefers-reduced-motion: reduce) { #toast, #sign { transition: none; } #count.pop { animation: none; } }

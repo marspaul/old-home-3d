@@ -165,7 +165,7 @@ def main():
     print('地形', h.shape, round(h.min(), 1), round(h.max(), 1))
 
     buildings, urban_pts = [], []
-    for r in overture('theme=buildings/type=building/', ['id', 'geometry', 'height', 'num_floors', 'sources']):
+    for r in overture('theme=buildings/type=building/', ['id', 'geometry', 'height', 'num_floors', 'sources', 'class', 'subtype']):
         # 來自 OpenStreetMap 的輪廓記下 way id，大佛園區的殿堂要照 film/landmarks.py 認
         osm = next((int(s['record_id'][1:].split('@')[0]) for s in r['sources'] or [] if (s['record_id'] or '').startswith('w')), None)
         for ring in wkb(r['geometry']):
@@ -174,7 +174,8 @@ def main():
             urban_pts.append((lat, lon))
             if dist(lat, lon) < BUILD_R:
                 flat = [round(c, 7) for p in ring[:-1] for c in p]
-                buildings.append([r['id'][:12], r['num_floors'], r['height'] and round(r['height'], 1), flat, osm])
+                # class 是 OSM 的 building=*（apartments、industrial、roof…），樓層沒標時拿來估
+                buildings.append([r['id'][:12], r['num_floors'], r['height'] and round(r['height'], 1), flat, osm, r['class'] or r['subtype']])
     print('建築', len(buildings), '／密度點', len(urban_pts))
 
     # 市區程度：每個地形格子周圍 60 公尺內的建築數
