@@ -57,6 +57,18 @@ npm run far      # 用 meshopt 壓縮成 web/public/model/far.glb
 
 `ride_web/` 是可以自己騎的網頁（電腦鍵盤、手機平板觸控），`ride/` 是把整個場景切成 100 公尺一塊的匯出程式。場景檔約 250 MB，不進版控，要重做就跑 `ride/build.sh`（約 5 分鐘，需要 `film/data/` 的地圖和地形）。匯出最後會檢查每一站騎不騎得回老家。
 
+從頭重做騎車版的場景（`film/data/`、`cc0/` 和 `ride_web/public/world/` 都不進版控，刪掉了就照這個順序重來，要 macOS 和 Blender 5.3.1）：
+
+```
+python3 ride/fetch_sources.py   # 重抓 OpenStreetMap 地圖（film/data/osm.json）和 Poly Haven、ambientCG 的材質、小模型（cc0/）
+cd ride
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 --python home_base.py   # 老家街角 → ride/home.blend
+zsh build.sh                    # 匯出到 ride_web/public/world/，最後檢查每一站騎不騎得回老家
+cd ../ride_web && npm ci && npm run build   # 網頁在 ride_web/dist/
+```
+
+地形圖磚會在第一次用到時自己下載。路人（`ride_web/public/people/`）、狗和鋼琴配樂已經在版控裡，不用重做。
+
 玩法：預設是跟在騎士後面的跟拍鏡頭（V 切成第一人稱，網址加 `?v=1` 一開始就是第一人稱）。每次出發都是計時賽：倒數三秒後開始計時，騎到目的地會顯示時間，最佳紀錄存在這台裝置的瀏覽器裡（用過自動騎的那趟不算）。經過老家、牌樓、大佛、學校時，畫面上方會降下中英文的綠色路牌；撞到東西鏡頭會晃一下。
 
 ## 資料來源
