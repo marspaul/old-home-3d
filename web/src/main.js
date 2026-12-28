@@ -28,8 +28,8 @@ scene.fog = new Fog('#d5e0e4', 900, 8500);
 
 // 建模時 Z 朝上，網頁是 Y 朝上
 const at = (x, y, z) => new Vector3(x, z, -y);
-// 八卦山大佛在老家座標的位置（film/landmarks.py 的 BUDDHA、座面高 TOP + 5），看大佛時對準佛身中段
-const BUDDHA = at(-196.6, -544.2, 64.9 + 8);
+// 從頂樓看過去，八卦山大佛（film/landmarks.py 的 BUDDHA）和國聲電台天線（blender/region.py 的 RADIO）中間
+const BUDDHA = at(-228.6, -498.8, 84);
 const VIEWS = {
   overview: { pos: at(-55, 57, 54), target: at(5, -3, 2), pull: true, hint: '拖曳旋轉，滾輪或雙指縮放' },
   // 避開中正路上兩支號誌，不然會被燈桿擋住
@@ -39,8 +39,8 @@ const VIEWS = {
   // 跟街景原圖同一個站位
   corner: { pos: at(-18.8, 8.55, 2.5), target: at(2, -3.2, 5.6), fov: 56 },
   walk: { pos: at(-5, 9.2, 1.62), target: at(2.2, -1, 4.2), walk: true, hint: '拖曳轉頭，點地面走過去，也可以用 W A S D' },
-  // 站在頂樓樓梯間上面往南看，八卦山大佛在約 580 公尺外的山頂
-  buddha: { pos: at(3.0, -11.0, 18.0), target: BUDDHA, fov: 14, tele: true, sharp: true, far: true, hint: '從頂樓往南看，八卦山大佛在約 580 公尺外的山上' },
+  // 站在頂樓樓梯間上面往南看，八卦山大佛在約 580 公尺外的山頂，右邊是國聲電台的天線
+  buddha: { pos: at(3.0, -11.0, 18.0), target: BUDDHA, fov: 20, tele: true, sharp: true, far: true, hint: '從頂樓往南看：八卦山大佛在約 580 公尺外，旁邊紅白的是國聲電台的天線' },
   region: { pos: at(260, 640, 420), target: at(-95, -270, 20), fov: 34, pull: true, far: true, hint: '老家在下方，八卦山大佛在山坡上，可以拖曳和縮放' },
 };
 
@@ -233,7 +233,9 @@ function fit(v) {
 
 function fit_fov(v) {
   const fov = v.fov ?? (v.walk ? 58 : 32);
-  if (v.pull || v.tele) return fov;
+  if (v.pull) return fov;
+  // 望遠的視角在直式螢幕上也要左右看得到約 18 度
+  if (v.tele) return Math.max(fov, 2 * MathUtils.radToDeg(Math.atan(Math.tan(MathUtils.degToRad(9)) / camera.aspect)));
   return Math.max(fov, Math.min(74, 2 * MathUtils.radToDeg(Math.atan(0.32 / camera.aspect))));
 }
 

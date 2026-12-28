@@ -1,4 +1,4 @@
-"""遠景：以老家為中心 6 公里見方的地形、建築、道路、山上的樹，和 film/ 裡雕好的八卦山大佛園區。
+"""遠景：以老家為中心 9 公里見方的地形、河流、建築、道路、樹，film/ 裡雕好的八卦山大佛園區，和國聲廣播電台的天線。
 
 先輸出未壓縮的 blender/far_raw.glb，再到 web 跑 npm run far 壓成 web/public/model/far.glb。
 
@@ -34,7 +34,7 @@ from city import tidy  # noqa: E402
 from geo import GROUND0, WOODS, inside  # noqa: E402
 import kit  # noqa: E402
 from kit import Kit  # noqa: E402
-from street import C, O, RECT, S, offset_line, w2l  # noqa: E402
+from street import C, O, RECT, S, clip, offset_line, w2l  # noqa: E402
 
 # 牌樓匾額要中文字型；不在 macOS 上就用系統有的（例如文泉驛），字只在牌樓上，遠看差不多
 for _key, _pat in kit.FONT_PATHS.items():
@@ -43,7 +43,10 @@ for _key, _pat in kit.FONT_PATHS.items():
 
 LAT0, LON0 = 24.0838126, 120.5486522          # street.py 的街景原點
 KX, KY = 111320 * math.cos(math.radians(LAT0)), 110750
-HALF = 3000                                   # 地形是 ±3 公里的正方形
+HALF = 4500                                   # 地形是 ±4.5 公里的正方形，北邊含大肚溪
+# 國聲廣播電台：Overture 地點資料（24.079296, 120.548041），溫泉路 35 號。紅白相間的中波天線，高度是估的
+RADIO = (24.079296, 120.548041)
+MAST_H = 64.0
 DETAIL = 1100                                 # 這個距離內的房子才加店面、水塔、頂樓加蓋
 
 # 名稱: (顏色 sRGB, 粗糙度, 金屬度, 貼圖每次重複的公尺數)；貼圖在 make_materials 裡畫
@@ -73,6 +76,8 @@ TABLE = {
     'far_canopy_dark': ('#3d5a2e', .9, 0, 1),
     'far_canopy_light': ('#6f8a44', .9, 0, 1),
     'far_trunk': ('#5b4a38', .95, 0, 1),
+    'far_mast_red': ('#c0392b', .6, .2, 1),
+    'far_mast_white': ('#e9e7e1', .6, .2, 1),
 }
 WALLS = ['far_wall_1', 'far_wall_1', 'far_wall_2', 'far_wall_3', 'far_wall_4', 'far_wall_4', 'far_wall_5', 'far_wall_6', 'far_wall_7']
 SHEETS = ['far_sheet_blue', 'far_sheet_blue', 'far_sheet_green', 'far_sheet_red', 'far_sheet_white']
@@ -104,18 +109,32 @@ def area(poly):
     return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(poly, poly[1:] + poly[:1])) / 2
 
 
+def gauss(a, sigma):
+    n = max(1, int(3 * sigma))
+    g = np.exp(-.5 * (np.arange(-n, n + 1) / sigma) ** 2)
+    g /= g.sum()
+    for ax in (0, 1):
+        pad = np.pad(a, [(n, n) if i == ax else (0, 0) for i in (0, 1)], 'edge')
+        a = np.apply_along_axis(lambda r: np.convolve(r, g, 'valid'), ax, pad)
+    return a
+
+
 class Terrain:
+    """Copernicus GLO-30 的經緯度格網（1 弧秒）。"""
+
     def __init__(self, path):
         d = np.load(path)
-        self.h = d['elev_dm'].astype(np.float64) / 10
+        raw = d['elev_dm'].astype(np.float64) / 10
+        self.lat0, self.lon0, self.step = float(d['lat0']), float(d['lon0']), float(d['step'])
+        # 跟 film/geo.py 一樣：平地的高程混到房子高度，抹平得比山坡重
+        px = self.step * 110750
+        wide, fine = gauss(raw, 60 / px), gauss(raw, 16 / px)
+        self.h = wide + (fine - wide) * smooth(25, 38, wide)
         self.urban = d['urban'].astype(np.float64) / 255
-        self.z, self.px0, self.py0 = int(d['z']), int(d['px0']), int(d['py0'])
 
     def sample(self, grid, lat, lon):
-        n = 2 ** self.z * 256
         lat, lon = np.asarray(lat, float), np.asarray(lon, float)
-        c = (lon + 180) / 360 * n - self.px0 - .5
-        r = (1 - np.arcsinh(np.tan(np.radians(lat))) / math.pi) / 2 * n - self.py0 - .5
+        r, c = (self.lat0 - lat) / self.step, (lon - self.lon0) / self.step
         i = np.clip(np.floor(r).astype(int), 0, grid.shape[0] - 2)
         j = np.clip(np.floor(c).astype(int), 0, grid.shape[1] - 2)
         fy, fx = np.clip(r - i, 0, 1), np.clip(c - j, 0, 1)
@@ -141,7 +160,7 @@ def axis(edges, dense):
 class Ground:
     """地形網格。三角形切法固定，height() 算出來的高度跟畫出來的面完全一樣，建築和道路才貼得住。"""
 
-    def __init__(self, terrain):
+    def __init__(self, terrain, areas):
         x0, x1, y0, y1 = RECT
         bx, by = landmarks.BUDDHA
         # 園區沿著大佛正面往西南西排開，加上大牌樓
@@ -160,10 +179,79 @@ class Ground:
         landmarks.GX, landmarks.GY = X, Y
         self.h = z
         landmarks.level(self)
-        self.z = self.h
         self.woods = np.zeros(X.shape, bool)
         for w in WOODS:
             self.woods |= inside(w, X, Y)
+        self.paint(areas)
+        self.z = self.h
+
+    def cells(self, poly):
+        """多邊形外框裡的格點範圍，和其中落在多邊形內的格點。"""
+        px, py = [p[0] for p in poly], [p[1] for p in poly]
+        i0, i1 = np.searchsorted(self.xs, (min(px), max(px)))
+        j0, j1 = np.searchsorted(self.ys, (min(py), max(py)))
+        if i1 <= i0 or j1 <= j0:
+            return None, None
+        sl = np.s_[j0:j1, i0:i1]
+        return sl, inside(poly, self.X[sl], self.Y[sl])
+
+    def paint(self, areas):
+        """地面顏色：田、草坡、樹林、河床、市區，資料來自 Overture 的地表和土地使用；河和池塘把地面壓低，上面另外鋪水面。"""
+        rnd = random.Random(4)
+        crops = [srgb(c) for c in ('#7f9a4e', '#8fa457', '#76904a', '#9a9c62', '#86985a')]
+        flat = {'crop': srgb('#83994f'), 'grass': srgb('#6f8c45'), 'shrub': srgb('#6d8048'), 'forest': srgb('#41602f'), 'barren': srgb('#aaa596'),
+                'urban': srgb('#a39d92'), 'use_orchard': srgb('#6f8a4a'), 'use_grass': srgb('#7d9450'), 'use_park': srgb('#6f8f4c'),
+                'use_cemetery': srgb('#9c9a86'), 'use_pitch': srgb('#7f9a55'), 'use_forest': srgb('#41602f')}
+        X = self.X
+        self.cover = np.zeros(X.shape + (3,))
+        self.cover[:] = srgb('#7f9150')
+        self.forest = self.woods.copy()
+        self.water = []
+        order = ['urban', 'crop', 'grass', 'shrub', 'barren', 'forest', 'use_crop', 'use_orchard', 'use_grass', 'use_park', 'use_pitch', 'use_cemetery', 'use_forest']
+        polys, holes = {}, {}
+        to_l = lambda f: [ll2l(f[i + 1], f[i]) for i in range(0, len(f), 2)]
+        for kind, flat_ll, inner in areas:
+            poly = to_l(flat_ll)
+            if len(poly) >= 3:
+                polys.setdefault(kind, []).append(poly)
+                holes.setdefault(kind, []).append([to_l(h) for h in inner if len(h) >= 6])
+        self.urban_mask = np.zeros(X.shape, bool)
+        self.green = np.zeros(X.shape, bool)   # 地圖上標了田、果園、公園、墓地的地方，不塗成市區色
+        for kind in order:
+            for poly, inner in zip(polys.get(kind, []), holes.get(kind, [])):
+                sl, m = self.cells(poly)
+                if sl is None or not m.any():
+                    continue
+                for h in inner:
+                    m &= ~inside(h, self.X[sl], self.Y[sl])
+                col = rnd.choice(crops) if kind in ('crop', 'use_crop') else flat[kind]
+                self.cover[sl][m] = col * rnd.uniform(.95, 1.05)
+                if kind in ('forest', 'use_forest'):
+                    self.forest[sl] |= m
+                if kind == 'urban':
+                    self.urban_mask[sl] |= m
+                if kind.startswith('use_'):
+                    self.green[sl] |= m
+        self.forest |= self.woods
+        # 河、池塘：水面高度取範圍內偏低的地面，裡面的地面再壓低一點
+        for poly in polys.get('water', []):
+            poly = clip(poly, (-HALF + 1, HALF - 1, -HALF + 1, HALF - 1))
+            if any(RECT[0] - 10 < p[0] < RECT[1] + 10 and RECT[2] - 10 < p[1] < RECT[3] + 10 for p in poly):
+                continue
+            if len(poly) < 3 or abs(area(poly)) < 150:
+                continue
+            sl, m = self.cells(poly)
+            if sl is None or not m.any():
+                continue
+            sub = self.h[sl]
+            level = float(np.percentile(sub[m], 20))
+            sub[m] = np.minimum(sub[m], level - 1.2)
+            self.h[sl] = sub
+            self.water.append((poly, level))
+        self.wet = np.zeros(X.shape, bool)
+        for poly, _ in self.water:
+            sl, m = self.cells(poly)
+            self.wet[sl] |= m
 
     def inside_rect(self, cx, cy):
         x0, x1, y0, y1 = RECT
@@ -200,13 +288,16 @@ class Ground:
                     continue
                 a, b, c, d = idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)
                 faces += [(a, b, c), (a, c, d)]
-        # 顏色：田、草坡、山上的樹林、市區，靠近街角接到人行道色；再加一點斑駁
+        # 顏色：地表分類為底，再依房子密度混市區色、山林加深，靠近街角接到人行道色；再加一點斑駁
         rnd = np.random.default_rng(3)
-        field, grass, forest, town, walk = srgb('#8f9765'), srgb('#7b8a52'), srgb('#41602f'), srgb('#a39d92'), srgb('#b3ada2')
-        green = field + (grass - field) * smooth(28, 50, self.elev)[..., None]
-        green = green + (forest - green) * np.maximum(self.woods * .9, smooth(55, 110, self.elev) * .75)[..., None]
-        col = green + (town - green) * smooth(.15, .7, self.urban)[..., None] * (1 - self.woods[..., None] * .7)
-        col *= (1 + .06 * rnd.standard_normal(X.shape))[..., None]
+        town, forest, walk, wet = srgb('#a39d92'), srgb('#41602f'), srgb('#b3ada2'), srgb('#4b5e58')
+        col = self.cover.copy()
+        # 市區色只看房子有多密（每公頃 5 到 9 棟以上），Overture 的市區範圍太粗，連田一起包進去，不拿來上色
+        dense = smooth(.6, 1.0, self.urban) * (1 - self.forest) * (1 - .85 * self.green)
+        col = col + (town - col) * dense[..., None]
+        col = col + (forest - col) * (self.forest * .85)[..., None]
+        col = np.where(self.wet[..., None], wet, col)
+        col *= (1 + .05 * rnd.standard_normal(X.shape))[..., None]
         x0, x1, y0, y1 = RECT
         dist = np.hypot(np.maximum(np.maximum(x0 - X, X - x1), 0), np.maximum(np.maximum(y0 - Y, Y - y1), 0))
         col = walk + (col - walk) * smooth(0, 120, dist)[..., None]
@@ -392,22 +483,24 @@ def tree_mesh(name, seed, canopy):
 
 
 def trees(g, occupied):
-    """樹林照 film/geo.py 手描的範圍種密一點，其他沒蓋房子的坡地種疏一點。"""
+    """樹林（film/geo.py 手描的山林加上 Overture 地表的森林）種密一點，其他沒蓋房子的坡地種疏一點。"""
     kinds = [tree_mesh(f'far_tree_{i}', i, m) for i, m in enumerate(('far_canopy', 'far_canopy_dark', 'far_canopy_light', 'far_canopy'))]
     rnd = random.Random(5)
     holder = bpy.data.objects.new('far_trees', None)
     bpy.context.scene.collection.objects.link(holder)
     pts = []
-    for step, test in ((9.0, 'woods'), (14.0, 'hill')):
+    for step, test, reach in ((10.0, 'woods', 3600), (15.0, 'hill', 2600)):
         for x in np.arange(-HALF + 20, HALF - 20, step):
             for y in np.arange(-HALF + 20, HALF - 20, step):
                 px, py = x + rnd.uniform(-.45, .45) * step, y + rnd.uniform(-.45, .45) * step
-                if math.hypot(px, py) > 2600 or g.inside_rect(px, py):
+                d = math.hypot(px, py)
+                # 越遠種得越疏，遠處看起來還是一片林子
+                if d > reach or g.inside_rect(px, py) or rnd.random() > (1300 / max(d, 1300)) ** 2:
                     continue
                 j = min(bisect.bisect_right(g.ys, py), len(g.ys) - 1)
                 i = min(bisect.bisect_right(g.xs, px), len(g.xs) - 1)
-                wood, urb, elev = g.woods[j, i], g.urban[j, i], g.elev[j, i]
-                if test == 'woods' and not wood or test == 'hill' and (wood or urb > .05 or elev < 32):
+                wood, urb, elev = g.forest[j, i], g.urban[j, i], g.elev[j, i]
+                if g.wet[j, i] or test == 'woods' and not wood or test == 'hill' and (wood or urb > .05 or elev < 32):
                     continue
                 if landmarks.zone(np.array(px), np.array(py), 3) or occupied(px, py):
                     continue
@@ -513,6 +606,36 @@ def precinct(k, g, temples, mats):
                 ob.parent = holder
 
 
+# ---- 國聲廣播電台 ----
+def mast(k, g):
+    """拉線式三角鐵塔：每 9 公尺換一次紅白，三個方向、三層拉線，頂上一盞航空障礙燈。"""
+    x, y = ll2l(*RADIO)
+    z0 = g.height(x, y)
+    w = .9   # 三角形中心到腳的距離
+    legs = [(w * math.cos(a), w * math.sin(a)) for a in (math.pi / 2, math.pi / 2 + 2.094, math.pi / 2 + 4.189)]
+    band = 9.14
+    with k.at(x, y, z0):
+        k.box(-1.6, 1.6, -1.6, 1.6, -1, .6, 'concrete_light')
+        z, n = .6, 0
+        while z < MAST_H - .01:
+            z1 = min(MAST_H, z + 1.5)
+            mat = 'far_mast_red' if int(z // band) % 2 == 0 else 'far_mast_white'
+            for i, (ax, ay) in enumerate(legs):
+                bx, by = legs[(i + 1) % 3]
+                k.tube((ax, ay, z), (ax, ay, z1), .07, mat, 5)
+                k.tube((ax, ay, z), (bx, by, z1), .035, mat, 4)
+                k.tube((ax, ay, z1), (bx, by, z1), .035, mat, 4)
+            z, n = z1, n + 1
+        k.blob((0, 0, MAST_H + .35), .35, 'light_red', 7, 1, .02)
+        for h in (MAST_H * .3, MAST_H * .6, MAST_H * .92):
+            for a in (math.pi / 2 + .3, math.pi / 2 + 2.394, math.pi / 2 + 4.489):
+                r = MAST_H * .55
+                ex, ey = r * math.cos(a), r * math.sin(a)
+                k.tube((0, 0, h), (ex, ey, g.height(x + ex, y + ey) - z0 + .3), .025, 'wire', 4)
+                k.box(ex - .5, ex + .5, ey - .5, ey + .5, g.height(x + ex, y + ey) - z0 - .5, g.height(x + ex, y + ey) - z0 + .4, 'concrete_light')
+    print('RADIO_MAST', round(x, 1), round(y, 1), 'BASE_Z', round(z0, 1), 'TOP_Z', round(z0 + MAST_H, 1))
+
+
 # ---- 材質 ----
 def texture(name, n, draw):
     v = draw(*(np.mgrid[0:n, 0:n] / n)[::-1])
@@ -607,7 +730,7 @@ def build():
     data = json.load(open(os.path.join(ROOT, 'data', 'region.json')))
     mats, uv = make_materials()
     k = Kit(uv)
-    g = Ground(terrain)
+    g = Ground(terrain, data['areas'])
     bx, by = landmarks.BUDDHA
     print('BUDDHA_XY', round(bx, 1), round(by, 1), 'SEAT_Z', landmarks.TOP + 5.0, 'DIST', round(math.hypot(bx, by)))
     with k.part('far'):
@@ -615,6 +738,9 @@ def build():
         temples = buildings(k, g, data['buildings'])
         roads(k, g, data['roads'])
         precinct(k, g, temples, mats)
+        for poly, level in g.water:
+            k.flat_poly(poly if area(poly) > 0 else poly[::-1], level, 'water')
+        mast(k, g)
     trees(g, occupancy(data['buildings'], data['roads']))
     k.flush(mats)
     me = g.mesh

@@ -1,6 +1,6 @@
 # 老家 3D
 
-用 Blender 建模、Three.js 顯示的老家街角，有 2009、2016、現在三個年份。外圍是以老家為中心 6 公里見方的彰化市區和八卦山，看得到山上的八卦山大佛。
+用 Blender 建模、Three.js 顯示的老家街角，有 2009、2016、現在三個年份。外圍是以老家為中心 9 公里見方的彰化市區、八卦山和北邊的大肚溪，看得到山上的八卦山大佛和國聲電台的天線。
 
 ## 在電腦上看
 
@@ -23,7 +23,7 @@ cd blender
 
 會重新產生 `web/public/model/*.glb` 和 `blender/old_home.blend`（後者不進版控）。
 
-遠景（地形、外圍建築、道路、山上的樹、大佛園區）另外產生，不需要重跑上面那個。大佛、園區和兩座牌樓直接用 `film/landmarks.py`、`film/buddha.py`，雕像的格子放粗、減面給網頁用：
+遠景（地形、河流、外圍建築、道路、樹、大佛園區、國聲電台天線）另外產生，不需要重跑上面那個。大佛、園區和兩座牌樓直接用 `film/landmarks.py`、`film/buddha.py`，雕像的格子放粗、減面給網頁用：
 
 ```bash
 cd blender
@@ -32,7 +32,7 @@ cd ../web
 npm run far      # 用 meshopt 壓縮成 web/public/model/far.glb
 ```
 
-遠景資料已經抓好放在 `data/terrain.npz`、`data/region.json`。要更新的話用一般 Python 跑 `python3 data/fetch_region.py`（需要 numpy、pillow、pyarrow、requests）。
+遠景資料已經抓好放在 `data/terrain.npz`、`data/region.json`。要更新的話用一般 Python 跑 `python3 data/fetch_region.py`（需要 numpy、pyarrow、requests、tifffile、imagecodecs）。
 
 | 檔案 | 內容 |
 |---|---|
@@ -44,7 +44,7 @@ npm run far      # 用 meshopt 壓縮成 web/public/model/far.glb
 | `blender/lane.py`、`lane_west.py`、`lot.py`、`south_end.py` | 巷子、空地和南側 |
 | `blender/cars.py`、`props.py` | 車子、機車、路燈、電桿 |
 | `blender/dogs.py`、`dogs_grid.py` | 門口的三隻狗，和牠們能走的範圍 |
-| `blender/region.py` | 遠景：地形、外圍建築、道路、樹、八卦山大佛園區（用 `film/` 的模型） |
+| `blender/region.py` | 遠景：地形、河流、外圍建築、道路、樹、八卦山大佛園區（用 `film/` 的模型）、國聲電台天線 |
 | `blender/materials.py`、`textures.py` | 顏色和自己畫的貼圖 |
 
 模型按年份拆檔：`base` 三年共用，`y09`、`y16`、`y24` 是單一年份，`y09_16`、`y16_24` 是跨兩個年份都有的東西。
@@ -61,7 +61,9 @@ npm run far      # 用 meshopt 壓縮成 web/public/model/far.glb
 
 - 房屋輪廓和道路：© OpenStreetMap contributors（ODbL），存在 `data/osm.json`
 - 遠景的建築、道路、鐵路：© Overture Maps Foundation（ODbL，含 OpenStreetMap contributors 的資料；部分建築輪廓是 east_asian_buildings，doi:10.5281/zenodo.8174931，CC BY 4.0），2026-12-16 版，存在 `data/region.json`。外圍的樓高、店面、水塔、頂樓加蓋和夜裡亮哪些窗都是隨機的
-- 遠景地形：AWS Terrain Tiles（Mapzen terrarium，台灣一帶是約 30 公尺解析度的 SRTM），存在 `data/terrain.npz`
+- 遠景地形：Copernicus GLO-30 DEM（© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018，ESA 提供），1 弧秒約 30 公尺，平地照 `film/geo.py` 抹掉房子造成的起伏，存在 `data/terrain.npz`
+- 遠景的河流、池塘、田、樹林、公園：Overture Maps 的 water、land_cover、land_use（含 ESA WorldCover 和 OpenStreetMap 的資料）
+- 國聲廣播電台天線：位置用 Overture 地點資料（溫泉路 35 號一帶），紅白相間的拉線鐵塔，高 64 公尺是照中波天線估的
 - 遠景的樹：照 `film/geo.py` 手描的山林範圍種密一點，其他沒蓋房子的坡地種疏一點，位置是隨機的
 - 不在 macOS 上產生遠景時，牌樓匾額會改用系統有的中文字型（例如文泉驛正黑）
 - 外觀參考 Google 街景 2009、2016/8、2024/2 的影像，沒有使用街景圖片當貼圖
