@@ -5,12 +5,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build --base ./",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "far": "gltf-transform meshopt ../blender/far_raw.glb public/model/far.glb --quantize-position 16"
   },
   "dependencies": {
     "three": "^0.186.1"
   },
   "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
     "vite": "^8.4.6"
   }
 }

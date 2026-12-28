@@ -79,6 +79,9 @@ export function create_post(renderer, scene, camera) {
       u.focus.value = focus;
       u.range.value = range;
       u.maxBlur.value = blur * ratio;
+      // 近裁切面會跟著鏡頭高度變
+      u.cameraNear.value = camera.near;
+      u.cameraFar.value = camera.far;
       bloom.strength = bloom_strength;
       composer.render();
     },

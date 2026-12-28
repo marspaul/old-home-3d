@@ -19,7 +19,11 @@ export function create_sound() {
       if (!ctx || !on) return;
       for (const d of [0, 0.13]) for (const [f, v, len] of [[2210, 0.11, 0.9], [2236, 0.08, 0.8], [5480, 0.05, 0.35], [8120, 0.02, 0.16]]) { const t = ctx.currentTime + d; const o = ctx.createOscillator(); const g = ctx.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.002); g.gain.exponentialRampToValueAtTime(1e-4, t + len); o.connect(g).connect(out); o.start(t); o.stop(t + len + 0.02); }
     },
-    bump() { if (ctx && on) tick(90, 0.25, 0.09); },
+    bump(k = 1) { if (ctx && on) { tick(90, 0.25 * k, 0.09); tick(55, 0.2 * k, 0.16); } },
+    // 起跑倒數：三聲短的、一聲長的
+    beep(go) { if (!ctx || !on) return; const t = ctx.currentTime; const o = ctx.createOscillator(); const g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = go ? 1320 : 880; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16, t + 0.01); g.gain.exponentialRampToValueAtTime(1e-4, t + (go ? 0.7 : 0.22)); o.connect(g).connect(out); o.start(t); o.stop(t + 0.75); },
+    // 到終點：往上爬的琶音
+    fanfare() { if (!ctx || !on) return; [523.3, 659.3, 784, 1046.5, 1318.5].forEach((f, i) => { const t = ctx.currentTime + i * 0.09; const o = ctx.createOscillator(); const g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12, t + 0.01); g.gain.exponentialRampToValueAtTime(1e-4, t + (i === 4 ? 1.2 : 0.35)); o.connect(g).connect(out); o.start(t); o.stop(t + 1.3); }); },
     update(v, pedalling, dt) {
       if (!ctx || !on) return;
       const t = ctx.currentTime; const k = Math.min(v / 12, 1);

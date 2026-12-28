@@ -32,8 +32,9 @@ const post = small ? null : create_post(renderer, scene, camera); shared.uMark.v
 const sound = create_sound(); const bike = create_bike(small); scene.add(bike.root);
 
 const me = { x: 0, y: 0, z: 0, yaw: 0, v: 0, steer: 0, lean: 0, slope: 0, on: true, dist: 0 };
-const state = { riding: false, first: true, time: 'day', station: 1, auto: false, path: null, goal: null, seen: new Set(), look: 0, tilt: 0, look_at: -9 };
+const state = { riding: false, first: ask.get('v') === '1', time: 'day', station: 1, auto: false, path: null, goal: null, seen: new Set(), look: 0, tilt: 0, look_at: -9 };
 const input = { keys: new Set(), x: 0, go: false, brake: false };
+let shake = 0; let cam_yaw = null; let trial = null;
 let glow; let world; let net; let traffic; let draw_map; let sky; let dogs = null; let dogs_asked = false; let clock = 0; let sun_dir = new Vector3(0, 1, 0);
 
 // ---- 時段 ----
@@ -58,8 +59,30 @@ function put_at(i) {
 }
 function set_goal(i) { const s = world.w.stations[i]; state.goal = i; state.end = i === 0 ? DOOR : s.start; state.path = net.route(me.x, me.y, state.end[0], state.end[1]); state.at = 0; }
 function toast(title, note, sec = 6) { const t = $('toast'); t.children[0].textContent = title; t.children[1].textContent = note; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), sec * 1000); }
+// 進到新地方時上方降下的路牌（中文＋英文）
+const EN = { 老家: 'Home', 老家三原: 'Home', 八卦山牌樓: 'Baguashan Gate', 大佛迎賓牌樓: 'Buddha Welcome Gate', 八卦山大佛: 'Great Buddha', 大佛: 'Great Buddha', 九龍池: 'Nine Dragon Pool', 卦山路口: 'Guashan Rd.', 中山國小: 'Zhongshan Elementary', 陽明國中: 'Yangming Junior High', 彰化高中: 'Changhua Senior High' };
+function sign(name, en = EN[name] ?? '', sec = 4.5, gold = false) { const g = $('sign'); g.children[0].textContent = name; g.children[1].textContent = en; g.classList.toggle('gold', gold); g.classList.add('show'); clearTimeout(sign.t); sign.t = setTimeout(() => g.classList.remove('show'), sec * 1000); }
+// 計時賽：從選的那站騎到目的地，最佳成績存在這台裝置上
+const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+const best_key = (a, b) => `ride.best.${a}.${b}`;
+const best_of = (a, b) => { try { return Number(localStorage.getItem(best_key(a, b))) || 0; } catch { return 0; } };
+function show_best() { const b = $('best'); const to = picked === 0 ? 1 : 0; const t = best_of(picked, to); b.textContent = world && t ? `${world.w.stations[picked].name}騎到${world.w.stations[to].name}的最佳紀錄：${fmt(t)}` : ''; }
+function start_trial() { trial = { from: state.station, to: state.goal, t: 0, helped: false, done: false, count: still ? 0 : 3.2 }; if (trial.count) { const c = $('count'); c.textContent = '3'; c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); sound.beep(false); } }
+function count_step(dt) {
+  if (!trial?.count) return false; const before = Math.ceil(trial.count - 0.2); trial.count = max(0, trial.count - dt); const now = Math.ceil(trial.count - 0.2); const c = $('count');
+  if (now !== before) { c.textContent = now > 0 ? String(now) : '出發！'; c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); sound.beep(now <= 0); }
+  if (now <= 0) { trial.count = 0; setTimeout(() => { if (!trial?.count) c.textContent = ''; }, 700); }
+  return trial.count > 0;
+}
+function finish() {
+  trial.done = true; const t = trial.t; const old = best_of(trial.from, trial.to); const name = world.w.stations[trial.to].name;
+  if (trial.helped) { sign(trial.to === 0 ? '到家了' : `到${name}了`, fmt(t), 6); toast('', `用了 ${fmt(t)}。有用自動騎，這趟不算紀錄。`, 7); return; }
+  const record = !old || t < old; if (record) try { localStorage.setItem(best_key(trial.from, trial.to), t.toFixed(2)); } catch { /* 無痕模式存不了 */ }
+  sound.fanfare(); sign(record ? '新紀錄' : (trial.to === 0 ? '到家了' : `到${name}了`), fmt(t), 7, record);
+  toast('', record ? (old ? `比上次快了 ${(old - t).toFixed(1)} 秒。` : '第一次騎完，這就是要打破的紀錄。') : `最佳紀錄是 ${fmt(old)}，差 ${(t - old).toFixed(1)} 秒。`, 8);
+}
 function set_auto(on) {
-  state.auto = on; state.stopping = false; state.jam = state.back = state.careful = state.plan_at = 0; $('b_auto').classList.toggle('on', on);
+  state.auto = on; if (on && trial) trial.helped = true; state.stopping = false; state.jam = state.back = state.careful = state.plan_at = 0; $('b_auto').classList.toggle('on', on);
   if (on) { if (state.goal === null || !state.path || hypot(me.x - world.w.stations[state.goal].x, me.y - world.w.stations[state.goal].y) < 25) set_goal(state.station === 0 ? 1 : 0); else set_goal(state.goal); toast('自動騎', `往${world.w.stations[state.goal].name}，一轉彎或煞車就換你騎。`, 4); }
 }
 function near_station(r) { let best = null; world.w.stations.forEach((s, i) => { const d = hypot(s.x - me.x, s.y - me.y); if (d < r && (!best || d < best.d)) best = { d, i, s }; }); return best; }
@@ -124,7 +147,7 @@ function ride(dt) {
     if (blocked(nx + cos(me.yaw + w * 1.2) * nose, ny + sin(me.yaw + w * 1.2) * nose)) continue;
     me.x = nx; me.y = ny; ok = true; if (w && abs(d) > 1e-4) { me.yaw = wrap(me.yaw + w * min(1, dt * 7)); me.v *= 1 - min(0.9, abs(w) * dt * 2.4); } break;
   }
-  if (!ok) { me.yaw = wrap(me.yaw + me.steer * 1.1 * dt); if (abs(me.v) > 1.5) sound.bump(); me.v = 0; me.bumped = (me.bumped ?? 0) + 1; }
+  if (!ok) { me.yaw = wrap(me.yaw + me.steer * 1.1 * dt); if (abs(me.v) > 1.5) { sound.bump(min(1.6, abs(me.v) / 5)); shake = max(shake, min(1, abs(me.v) / 6)); } me.v = 0; me.bumped = (me.bumped ?? 0) + 1; }
   me.z += ((world.height(me.x, me.y) ?? me.z) - me.z) * min(1, dt * 12); me.dist += abs(d); me.go = c.go;
 }
 
@@ -138,14 +161,18 @@ function show(dt) {
   const a = me.yaw + state.look; const bob = still || !me.on ? 0 : sin(me.dist * 1.9) * 0.008 * min(1, me.v / 3);
   if (first || !me.on) {
     const h = me.on ? 1.58 : 1.6 + (still ? 0 : abs(sin(me.dist * 2.1)) * 0.03); eye.set(me.x - cos(me.yaw) * (me.on ? 0.56 : 0) + sin(me.yaw) * me.lean * 0.5, me.z + h + bob, -me.y + sin(me.yaw) * (me.on ? 0.56 : 0) + cos(me.yaw) * me.lean * 0.5);
-    const e = state.tilt - (me.on ? 0.2 : 0.03) + Math.atan(me.slope) * 0.75; aim.set(eye.x + cos(a) * cos(e), eye.y + sin(e), eye.z - sin(a) * cos(e)); camera.position.copy(eye); camera.up.set(0, 1, 0); camera.lookAt(aim); if (!still) camera.rotateZ(-me.lean * 0.3); cam_at = null;
+    const e = state.tilt - (me.on ? 0.2 : 0.03) + Math.atan(me.slope) * 0.75; aim.set(eye.x + cos(a) * cos(e), eye.y + sin(e), eye.z - sin(a) * cos(e)); camera.position.copy(eye); camera.up.set(0, 1, 0); camera.lookAt(aim); if (!still) camera.rotateZ(-me.lean * 0.3); cam_at = null; cam_yaw = null;
   } else {
-    let far = 4.4; const e = clamp(0.3 - state.tilt, 0.05, 1.2);
-    for (let q = 1.2; q < 4.4; q += 0.3) if (world.solid(me.x - cos(a) * q, me.y - sin(a) * q)) { far = max(1.6, q - 0.4); break; }
-    const [cx, cy] = [me.x - cos(a) * far * cos(e), me.y - sin(a) * far * cos(e)]; const g = world.height(cx, cy) ?? me.z; eye.set(cx, max(me.z + 1.05 + sin(e) * far, g + 0.5), -cy);
-    if (!cam_at) cam_at = eye.clone(); else cam_at.lerp(eye, min(1, dt * 7)); camera.position.copy(cam_at); aim.set(me.x + cos(a) * 1.4, me.z + 1.25 + me.slope * 1.4, -me.y - sin(a) * 1.4); camera.up.set(0, 1, 0); camera.lookAt(aim);
+    // 跟拍：鏡頭在騎士正後方、比肩膀低一點，看往前面的路；轉彎時鏡頭慢半拍跟上，所以看得到騎士壓車
+    if (cam_yaw === null || !cam_at) cam_yaw = me.yaw; else cam_yaw = wrap(cam_yaw + wrap(me.yaw - cam_yaw) * min(1, dt * (2.6 + abs(me.v) * 0.12)));
+    const b = cam_yaw + state.look; const top = 4.1 + min(1.3, abs(me.v) * 0.1); let far = top; const e = clamp(0.2 - state.tilt, 0.04, 1.2);
+    for (let q = 1.2; q < top; q += 0.3) if (world.solid(me.x - cos(b) * q, me.y - sin(b) * q)) { far = max(1.6, q - 0.4); break; }
+    const side = -me.lean * 0.9; const [cx, cy] = [me.x - cos(b) * far * cos(e) + sin(b) * side, me.y - sin(b) * far * cos(e) - cos(b) * side]; const g = world.height(cx, cy) ?? me.z; eye.set(cx, max(me.z + 1.2 + sin(e) * far, g + 0.5), -cy);
+    if (!cam_at) cam_at = eye.clone(); else cam_at.lerp(eye, min(1, dt * 8)); camera.position.copy(cam_at);
+    const ahead = 5 + min(4, abs(me.v) * 0.35); aim.set(me.x + cos(b) * ahead, me.z + 1.0 + me.slope * ahead, -me.y - sin(b) * ahead); camera.up.set(0, 1, 0); camera.lookAt(aim); if (!still) camera.rotateZ(-me.lean * 0.45);
   }
-  const fov = (coarse && camera.aspect < 1 ? 78 : 66) + (still ? 0 : min(6, me.v * 0.5)); if (abs(fov - camera.fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  if (shake > 0.01 && !still) { const k = shake * shake * 0.09; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; camera.rotateZ((Math.random() - 0.5) * k * 0.6); } shake *= 1 - min(1, dt * 5);
+  const fov = (coarse && camera.aspect < 1 ? 78 : 66) + (still ? 0 : min(9, me.v * 0.65)); if (abs(fov - camera.fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
   // 影子跟著騎士走，對齊格子才不會閃
   const t = SHADOW * 2 / sun.shadow.mapSize.x * 8; const [sx, sy] = [me.x + cos(me.yaw) * SHADOW * 0.45, me.y + sin(me.yaw) * SHADOW * 0.45]; sun.target.position.set(Math.round(sx / t) * t, Math.round(me.z / 2) * 2, -Math.round(sy / t) * t); sun.position.copy(sun.target.position).addScaledVector(sun_dir, 210);
   glow.step(traffic.fleet, camera, scene.fog.density);
@@ -154,9 +181,11 @@ function show(dt) {
 let hud_at = 0;
 function hud() {
   if (clock - hud_at < 0.09) return; hud_at = clock;
+  $('clock').textContent = trial && !trial.count ? fmt(trial.t) : '';
+  if (trial && !trial.done && !trial.count && hypot(state.end[0] - me.x, state.end[1] - me.y) < (trial.to === 0 ? 4 : 7)) finish();
   $('kmh').textContent = Math.round(abs(me.v) * 3.6); const g = Math.round(me.slope * 100); $('slope').textContent = abs(g) > 2 ? (g > 0 ? `上坡 ${g}%` : `下坡 ${-g}%`) : '';
   const l = net.label(me.x, me.y); if ($('street').textContent !== l) $('street').textContent = l; draw_map({ x: me.x, y: me.y, yaw: me.yaw, path: state.path, night: state.time === 'night' });
-  for (const p of world.w.places) { const d = hypot(p.x - me.x, p.y - me.y); if (d < p.r && !state.seen.has(p.name)) { state.seen.add(p.name); toast(p.name, p.note, 7); } else if (d > p.r + 90) state.seen.delete(p.name); }
+  for (const p of world.w.places) { const d = hypot(p.x - me.x, p.y - me.y); if (d < p.r && !state.seen.has(p.name)) { state.seen.add(p.name); sign(p.name); toast('', p.note, 7); } else if (d > p.r + 90) state.seen.delete(p.name); }
   const s = near_station(DOCK); const b = $('b_dock'); b.hidden = !s || abs(me.v) > 1.5; if (s) b.textContent = `${me.on ? '還車' : '借車'}${coarse ? '' : '（E）'}：${s.s.name}`;
 }
 function want_dogs(dt) {
@@ -166,12 +195,13 @@ function want_dogs(dt) {
 }
 function step(dt) {
   clock += dt; shared.uTime.value = still ? 0 : clock;
-  if (state.riding && !world.ready(me.x, me.y, 10)) me.v = 0; else if (state.riding) {     // 前面的地圖還沒載到就先等
+  const waiting = state.riding && count_step(dt); if (state.riding && trial && !trial.done && !trial.count) trial.t += dt;
+  if (state.riding && (waiting || !world.ready(me.x, me.y, 10))) me.v = 0; else if (state.riding) {     // 前面的地圖還沒載到就先等
     for (let left = dt; left > 1e-5; left -= 0.02) ride(min(left, 0.02)); }
   world.update(me.x, me.y); traffic.step(dt, me); want_dogs(dt); show(dt); sound.update(abs(me.v), Boolean(me.go), dt); if (state.riding) hud();
 }
 function draw() {
-    renderer.info.reset(); const fast = still || !state.first ? 0 : clamp((abs(me.v) - 2.5) / 5, 0, 1); if (post) post.render(TIMES[state.time].bloom, { wet: TIMES[state.time].wet, rain: shared.uWet.value, mist: TIMES[state.time].mist ?? 0, blur: fast * 0.08, turn: fast * clamp(me.steer, -1, 1) * -0.006 }); else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
+    renderer.info.reset(); const fast = still ? 0 : clamp((abs(me.v) - 2.5) / 5, 0, 1) * (state.first ? 1 : 0.55); if (post) post.render(TIMES[state.time].bloom, { wet: TIMES[state.time].wet, rain: shared.uWet.value, mist: TIMES[state.time].mist ?? 0, blur: fast * 0.08, turn: fast * clamp(me.steer, -1, 1) * -0.006 }); else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
 }
 let ratio = min(devicePixelRatio || 1, small ? 1.35 : 1.5);
 function resize() { const [w, h] = [innerWidth, innerHeight]; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); post?.resize(Math.round(w * ratio), Math.round(h * ratio)); camera.aspect = w / h; camera.updateProjectionMatrix(); }
@@ -199,21 +229,21 @@ addEventListener('contextmenu', (e) => e.preventDefault()); document.addEventLis
 const HINT = ['門口有三隻狗', '離老家約 870 公尺', '廣場正對大佛', '參道入口的大牌樓', '中山路上', '長順街旁', '八卦山腳'];
 let picked = 1;
 function menu(open) {
-  if (open) { set_auto(false); input.keys.clear(); state.riding = false; $('go').textContent = '繼續騎'; }
+  if (open) { set_auto(false); input.keys.clear(); state.riding = false; $('go').textContent = '繼續騎'; show_best(); $('count').textContent = ''; if (trial?.count) trial = null; }
   $('start').hidden = !open; $('hud').hidden = open;
 }
 function build_menu() {
-  world.w.stations.forEach((s, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.append(s.name); const m = document.createElement('small'); m.textContent = HINT[i] ?? ''; b.append(m); b.onclick = () => { picked = i; mark(); put_at(i); if (!$('go').disabled) $('go').textContent = '從這站出發'; }; $('stations').append(b); }); mark();
+  world.w.stations.forEach((s, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.append(s.name); const m = document.createElement('small'); m.textContent = HINT[i] ?? ''; b.append(m); b.onclick = () => { picked = i; mark(); put_at(i); show_best(); trial = null; if (!$('go').disabled) $('go').textContent = '從這站出發'; }; $('stations').append(b); }); mark();
 }
 function mark() { [...$('stations').children].forEach((b, i) => b.setAttribute('aria-checked', String(i === picked))); }
 document.querySelector('.keys').textContent = coarse ? '左邊搖桿轉彎，右邊「踩」前進。在畫面上滑可以轉頭看。' : 'W 踩、A／D 轉彎、S 煞車（停住後倒退）、Shift 用力踩、空白鍵按鈴、V 換視角、T 換時段、R 自動騎、E 借還車。拖曳滑鼠可以轉頭。';
-$('go').onclick = () => { sound.start(); state.riding = true; if (state.station !== picked) put_at(picked); set_goal(picked === 0 ? 1 : 0); menu(false); document.activeElement?.blur(); };
+$('go').onclick = () => { sound.start(); state.riding = true; const fresh = !trial || trial.done || state.station !== picked; if (state.station !== picked || trial?.done) put_at(picked); if (fresh) { set_goal(picked === 0 ? 1 : 0); start_trial(); } menu(false); document.activeElement?.blur(); };
 
 (async () => {
   resize(); const go = $('go'); const bar = (k) => { go.textContent = `載入中 ${Math.round(k * 100)}%`; };
   let folk; [world, folk] = await Promise.all([create_world({ small, progress: bar }), load_people(small)]); scene.add(world.group, folk.group); bike.wear(folk.player()); sky = create_sky(renderer); scene.add(sky.mesh);
   net = create_roads(world.w); draw_map = create_map($('map'), net, world.w); traffic = create_traffic(world, net, small, folk); scene.add(traffic.group); glow = create_glow(world, renderer); scene.add(glow.group);
-  set_time(ask.get('t') in TIMES ? ask.get('t') : 'day'); picked = clamp(Number(ask.get('s') ?? 1) || 0, 0, world.w.stations.length - 1); build_menu(); put_at(picked);
+  set_time(ask.get('t') in TIMES ? ask.get('t') : 'day'); picked = clamp(Number(ask.get('s') ?? 1) || 0, 0, world.w.stations.length - 1); build_menu(); put_at(picked); show_best();
   window.__ride = { post, folk, bike, me, state, input, world, net, traffic, scene, camera, renderer, set_time, set_goal, set_auto, put_at, step, draw, ride, get dogs() { return dogs; }, manual(v) { manual = v; }, get ratio() { return ratio; }, set_ratio(r) { ratio = r; resize(); } };
   // 測試用：分頁在背景時動畫會停，用這個手動往前推
   window.__ride.run = async (n = 20, dt = 0.05) => { manual = true; state.riding = true; menu(false); for (let i = 0; i < n; i++) { step(dt); if (i % 8 === 7) await new Promise((r) => { setTimeout(r, 0); }); } draw(); };
