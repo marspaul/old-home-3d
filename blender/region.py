@@ -369,8 +369,9 @@ def house(k, poly, zs, floors, rnd, near, wall, roof='flat'):
         # 斜屋頂是蓋在外框上的；L 形或斜邊的大輪廓外框會蓋到隔壁好幾棟（鳥瞰看到的白色楔形），這種改平頂
         t, u0, u1, v0, v1 = frame(p)
         if roof == 'gable' and a < (u1 - u0) * (v1 - v0) * .85:
-            # 鐵皮廠房就蓋平的鐵皮屋頂，從上面看才不會跟地面一個顏色
-            k.flat_poly(p, top, rnd.choice(['far_sheet_blue', 'far_sheet_green', 'far_sheet_red']))
+            # 鐵皮廠房就蓋平的鐵皮屋頂，從上面看才不會跟地面一個顏色；特別大片的用深灰，彩色在鳥瞰時太搶眼
+            sheet = rnd.choice(['far_sheet_blue', 'far_sheet_green', 'far_sheet_red'])
+            k.flat_poly(p, top, 'far_roof_dark' if a > 1000 else sheet)
             return
         if roof == 'gable':
             gable(k, p, top, rnd.choice(['roof_tile'] * 2 + SHEETS), 1.6 if a < 300 else 2.2)
