@@ -41,7 +41,15 @@ def asphalt(rnd):
     a = np.asarray(img).astype(float)
     speck = rnd.random((w, w))
     a[speck > .985] *= 1.45; a[speck < .01] *= .6
-    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    big = noise(w, w, [64, 128, 256], rnd)            # 補過的路面：深淺不同的大塊
+    a *= (.88 + .24 * big)[..., None]
+    img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)); d = ImageDraw.Draw(img)
+    for _ in range(3):                                # 細裂縫：淡、細、順著一個方向走
+        x, y = (int(v) for v in rnd.integers(0, w, 2)); pts = [(x, y)]; ang = rnd.uniform(0, 6.28)
+        for _ in range(9):
+            ang += rnd.uniform(-.5, .5); x += int(14 * np.cos(ang)); y += int(14 * np.sin(ang)); pts.append((x, y))
+        d.line(pts, fill=(70, 70, 72), width=1)
+    return img
 
 
 def concrete(rnd, base=(150, 146, 138)):
@@ -243,6 +251,41 @@ def stamp(rnd):
     return img
 
 
+def tile_floor(rnd):
+    """騎樓外面的地磚：30 公分見方的灰白磁磚，有點髒"""
+    w = 512; img = Image.new('RGB', (w, w), (150, 146, 140)); d = ImageDraw.Draw(img)
+    s = 512 // 6
+    for j in range(6):
+        for i in range(6):
+            c = int(rnd.integers(-14, 14))
+            d.rectangle([i * s + 2, j * s + 2, i * s + s - 2, j * s + s - 2], fill=(178 + c, 174 + c, 166 + c))
+    n = noise(w, w, [8, 64], rnd)
+    a = np.asarray(img).astype(float) * (.86 + .22 * n[..., None])
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
+def gutter(rnd):
+    """路邊的水泥邊：比路面淺、有髒污和裂縫"""
+    w = 512; img = tint((132, 130, 124), noise(w, w, [2, 8, 32, 128], rnd), .4); d = ImageDraw.Draw(img)
+    for _ in range(6):
+        x, y = rnd.integers(0, w, 2)
+        d.line([(int(x), int(y)), (int(x + rnd.integers(-80, 80)), int(y + rnd.integers(-80, 80)))], fill=(90, 88, 84), width=2)
+    return img
+
+
+def awning_tex(rnd, base, kind):
+    """遮雨棚：浪板（有條紋）"""
+    w = 256; img = Image.new('RGB', (w, w), base); d = ImageDraw.Draw(img)
+    for x in range(0, w, 16):
+        d.rectangle([x, 0, x + 6, w], fill=tuple(int(c * .8) for c in base))
+    if kind == 'rust':
+        n = noise(w, w, [4, 16], rnd)
+        a = np.asarray(img).astype(float); rust = np.array([120, 64, 40], float)
+        m = np.clip((n - .45) * 3, 0, 1)[..., None]; a = a * (1 - m) + rust * m
+        img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    return img
+
+
 def make_all(shops, seed=7):
     rnd = np.random.default_rng(seed)
     T = {
@@ -252,6 +295,9 @@ def make_all(shops, seed=7):
         'pavers': (pavers(rnd), 2.0, 2.0),
         'grass': (grass(rnd), 6.0, 6.0),
         'ballast': (ballast(rnd), 2.0, 2.0),
+        'tile': (tile_floor(rnd), 1.8, 1.8), 'gutter': (gutter(rnd), .4, 4.0),
+        'awning_0': (awning_tex(rnd, (64, 140, 100), ''), 2, 2), 'awning_1': (awning_tex(rnd, (60, 100, 170), ''), 2, 2),
+        'awning_2': (awning_tex(rnd, (214, 214, 206), ''), 2, 2), 'awning_3': (awning_tex(rnd, (150, 150, 146), 'rust'), 2, 2),
         'roof': (roof(rnd), 5.0, 5.0),
         'roof_green': (roof(rnd, (78, 110, 92)), 5.0, 5.0),
         'roof_red': (roof(rnd, (128, 74, 62)), 5.0, 5.0),

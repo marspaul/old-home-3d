@@ -219,6 +219,15 @@ class Scene:
 
 
 # ---------------------------------------------------------------- 線段工具
+TEX_M = {'asphalt': 4.0, 'concrete': 6.0, 'pavers': 2.0, 'ground': 8.0, 'gutter': 3.0, 'apron': 1.8, 'ballast': 2.0, 'water': 5.0, 'floor_tile': 2.0, 'white': 1, 'yellow': 1, 'red': 1, 'steel': 1}
+
+
+def wuv(mat, x, y):
+    """地面類材質的貼圖座標：照世界座標，一張貼圖代表幾公尺"""
+    k = TEX_M.get(mat, 1.0)
+    return (x / k, y / k)
+
+
 def cross2(a, b):
     return a[0] * b[1] - a[1] * b[0]
 
@@ -380,7 +389,7 @@ def ribbon(sc, mat, pts, d0, d1, g, up, keep=None, uvmode='world', v0=0):
             continue
         q = [(*a[i], za[i]), (*b[i], zb[i]), (*b[i + 1], zb[i + 1]), (*a[i + 1], za[i + 1])]
         if uvmode == 'world':
-            uv = [(p[0], p[1]) for p in q]
+            uv = [wuv(mat, p[0], p[1]) for p in q]
         else:
             uv = [(d0, L[i] + v0), (d1, L[i] + v0), (d1, L[i + 1] + v0), (d0, L[i + 1] + v0)]
         mid = (pts[i] + pts[i + 1]) / 2
@@ -395,7 +404,7 @@ def rect(sc, mat, c, u, w, l, g, up):
     q = [(p[0], p[1], h) for p, h in zip(q2, z)]
     if cross2(np.subtract(q[1], q[0]), np.subtract(q[2], q[0])) < 0:
         q = q[::-1]
-    sc.m(mat, *c).add(q, [(p[0], p[1]) for p in q], (0, 0, 1))
+    sc.m(mat, *c).add(q, [wuv(mat, p[0], p[1]) for p in q], (0, 0, 1))
 
 
 def build_roads(sc, edges, nodes, g):
@@ -432,6 +441,9 @@ def build_roads(sc, edges, nodes, g):
         if k in ('service', 'living_street') and h < 2:
             mat = 'concrete'
         ribbon(sc, mat, pts, -h, h, g, .04 + .006 * RANK.get(k, 0))
+        if k in CAR and h > 2.4 and k != 'track':     # 路邊的水溝蓋、水泥邊
+            for sg in (-1, 1):
+                ribbon(sc, 'gutter', pts, min(sg * (h - .38), sg * h), max(sg * (h - .38), sg * h), g, .045 + .006 * RANK.get(k, 0))
         stat[mat] += 1
         markings(sc, e, pts, h, g, rad.get(e['a'], 0) if len(deg[e['a']]) > 2 else 0, rad.get(e['b'], 0) if len(deg[e['b']]) > 2 else 0, n)
     # 路口：鋪一個圓把各條路的轉角補起來
@@ -444,7 +456,7 @@ def build_roads(sc, edges, nodes, g):
         r = max(edges[n]['w'] / 2 for n in car)
         x, y = nodes[v]; ring = [(x + r * math.cos(t), y + r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 20, endpoint=False)]
         z = g.z([p[0] for p in ring], [p[1] for p in ring]) + .04 + .006 * 8
-        sc.m('asphalt', x, y).add([(p[0], p[1], h) for p, h in zip(ring, z)], ring, (0, 0, 1))
+        sc.m('asphalt', x, y).add([(p[0], p[1], h) for p, h in zip(ring, z)], [wuv('asphalt', *p) for p in ring], (0, 0, 1))
         if len(es) > 2:
             stat['路口'] += 1
             for n in car:
@@ -481,6 +493,9 @@ def markings(sc, e, pts, h, g, ra, rb, n):
             ribbon(sc, mat, pts, min(a, a + s * .1), max(a, a + s * .1), g, up, lambda i: ok(i, 1.5))
 
 
+CROSS_ZONES = []
+
+
 def crossing(sc, e, v, r, g, nodes):
     """斑馬線和停止線：從路口往外 r+0.8 公尺起，3 公尺長。"""
     if e['k'] not in ('primary', 'secondary', 'tertiary', 'trunk', 'unclassified') or e['w'] < 6.5:
@@ -495,6 +510,10 @@ def crossing(sc, e, v, r, g, nodes):
     d0 = r + .8; c = at(d0 + 1.5); u = at(d0 + 2.5) - at(d0 + .5); u /= np.linalg.norm(u)
     side = np.array([-u[1], u[0]])
     half = e['w'] / 2 - .5
+    zone = Polygon([c - side * half - u * 1.6, c + side * half - u * 1.6, c + side * half + u * 3.2, c - side * half + u * 3.2])
+    if any(zone.intersects(q) for q in CROSS_ZONES):     # 跟另一條路的斑馬線疊在一起（路口太小）就不畫
+        return
+    CROSS_ZONES.append(zone)
     for s in np.arange(-half + .25, half - .2, .9):
         rect(sc, 'white', c + side * s, u, .45, 3.0, g, .04 + .006 * 10)
     # 停止線在往路口來的那一側（靠右行駛：面向路口時的右邊，也就是 -side）
@@ -631,6 +650,11 @@ def build_houses(sc, data, g, edges):
             for j in near:
                 if j != n and polys[j].intersects(seg) and polys[j].intersection(seg).area > seg.area * .45:
                     cover = max(cover, heights[j] * 3.2 + .3)
+            if cover >= H + .85:
+                stat['共用牆'] += 1
+                continue
+            if fl >= 2 and not big and cover < H + .9:     # 女兒牆：屋頂邊上高 90 公分的矮牆，外面一面加上緣
+                parapet(sc, f'side_{wall}', A, B, out, e, z0 + max(H, cover), z0 + H + .9, z0)
             if cover >= H - .05:
                 stat['共用牆'] += 1
                 continue
@@ -651,8 +675,18 @@ def build_houses(sc, data, g, edges):
                 if H > top:
                     wall_face(sc, f'facade_{wall}', A, B, e, z0 + top, z0 + H, z0 + gf, 3.2)
                 fronts.append({'a': A.tolist(), 'b': B.tolist(), 'out': out.tolist(), 'z0': z0, 'fl': fl, 'h': H, 'n': n, 'road': street[1], 'street': road_name[street[1]], 'rk': road_kind[street[1]], 'rw': road_half[street[1]] * 2, 'gap': street[0]})
-                if fl >= 2 and rs % 5 < 2:
+                if fl >= 2 and (rs + i) % 5 < 3:
                     generic_sign(sc, A, B, u, out, e, z0, H, rs + i)
+                if fl >= 3 and e > 4 and (rs + i) % 7 < 2:
+                    generic_sign(sc, B - u * 1.4, B, u, out, 1.4, z0 + 3.2, H, rs + i + 1)
+                for k in range(1, fl):     # 窗戶上的遮雨棚
+                    if seed(n, i, k) % 100 < 45:
+                        awning(sc, A, B, u, out, e, z0 + gf + (k - 1) * 3.2 + 2.85, seed(n, i, k) % 4)
+                if street[0] > .3:          # 騎樓外到路邊的地磚
+                    d_ = min(street[0] + .4, 5.0)
+                    q = [A, B, B + out * d_, A + out * d_]
+                    zq = g.z([c[0] for c in q], [c[1] for c in q]) + .06
+                    sc.m('apron', *A).add([(*c, h_) for c, h_ in zip(q, zq)], [wuv('apron', *c) for c in q], (0, 0, 1))
             else:
                 mat = 'roof_metal_white' if big else 'temple' if temple else m_side
                 wall_face(sc, mat, A, B, e, z0 + lo, z0 + H, z0, 3.2)
@@ -684,6 +718,27 @@ def build_houses(sc, data, g, edges):
     return polys, heights, fronts
 
 
+def parapet(sc, mat, A, B, out, e, za, zb, zbase):
+    if zb - za < .05:
+        return
+    wall_face(sc, mat, A, B, e, za, zb, zbase, 3.2)
+    a, b = A - out * .2, B - out * .2
+    sc.m(mat, *A).add([(*A, zb), (*B, zb), (*b, zb), (*a, zb)], [(0, 0), (e / 3.6, 0), (e / 3.6, .05), (0, .05)], (0, 0, 1))
+    sc.m(mat, *A).add([(*b, za), (*a, za), (*a, zb), (*b, zb)], [(0, 0), (e / 3.6, 0), (e / 3.6, .3), (0, .3)])
+
+
+def awning(sc, A, B, u, out, e, z, kind):
+    """鐵皮遮雨棚：從牆上往外斜 0.75 公尺"""
+    a, b = A + u * .25, B - u * .25
+    if np.linalg.norm(b - a) < .8:
+        return
+    mat = f'awning_{kind}'
+    m = sc.m(mat, *A)
+    m.add([(*a, z), (*b, z), (*(b + out * .75), z - .32), (*(a + out * .75), z - .32)], [(0, 0), (e / 2, 0), (e / 2, 1), (0, 1)])
+    m.add([(*(a + out * .75), z - .32), (*(b + out * .75), z - .32), (*b, z), (*a, z)], [(0, 0), (e / 2, 0), (e / 2, 1), (0, 1)])
+    m.add([(*(a + out * .75), z - .46), (*(b + out * .75), z - .46), (*(b + out * .75), z - .32), (*(a + out * .75), z - .32)], [(0, 0), (e / 2, 0), (e / 2, .2), (0, .2)])
+
+
 def wall_face(sc, mat, A, B, e, za, zb, zbase, fh, bay=3.6):
     if zb - za < .05:
         return
@@ -709,16 +764,12 @@ def shopfront(sc, A, B, u, out, e, z0, gf, rs, arcade):
     c.add([(*A, z0 + gf), (*B, z0 + gf), (*b, z0 + gf), (*a, z0 + gf)], [(0, 0), (e / 2, 0), (e / 2, 1), (0, 1)], (0, 0, -1))
     c.add([(*A, z0 + gf), (*B, z0 + gf), (*B, z0 + gf + .5), (*A, z0 + gf + .5)], [(0, 0), (e / 2, 0), (e / 2, .2), (0, .2)])   # 騎樓樑
     f = sc.m('floor_tile', *A)
-    f.add([(*a, z0 + .45), (*b, z0 + .45), (*B, z0 + .45), (*A, z0 + .45)], [tuple(a), tuple(b), tuple(B), tuple(A)], (0, 0, 1))
+    f.add([(*a, z0 + .45), (*b, z0 + .45), (*B, z0 + .45), (*A, z0 + .45)], [wuv('floor_tile', *c) for c in (a, b, B, A)], (0, 0, 1))
     f.add([(*A, z0 + .45), (*B, z0 + .45), (*B, z0), (*A, z0)], [(0, 0), (e, 0), (e, .2), (0, .2)])
     k = max(1, round(e / 3.8))
     for t in np.linspace(0, 1, k + 1)[:-1]:     # 最後一根跟隔壁的第一根同一個位置
         c = A + (B - A) * t - out * .3 + u * (.3 if t == 0 else 0)
         pillar(sc, c, u, out, z0, z0 + gf)
-    for P in (A, B):   # 騎樓兩頭的隔牆
-        q = P - out * d
-        sc.m('pillar', *P).add([(*P, z0), (*q, z0), (*q, z0 + gf), (*P, z0 + gf)], [(0, 0), (d, 0), (d, gf), (0, gf)])
-        sc.m('pillar', *P).add([(*q, z0), (*P, z0), (*P, z0 + gf), (*q, z0 + gf)], [(0, 0), (d, 0), (d, gf), (0, gf)])
 
 
 def pillar(sc, c, u, out, z0, z1):
@@ -804,7 +855,7 @@ def build_ground(sc, g, polys, data):
     xs = g.x0 + np.arange(nx) * 10; ys = g.y0 + np.arange(ny) * 10
     X, Y = np.meshgrid(xs, ys)
     pts = np.c_[X.ravel(), Y.ravel(), g.h.ravel()]
-    city = np.array([.62, .6, .56]); grass = np.array([.46, .58, .34]); hill = np.array([.33, .45, .26])
+    city = np.array([.78, .77, .74]); grass = np.array([.46, .58, .34]); hill = np.array([.33, .45, .26])
     steep = np.clip((g.h - 15) / 30, 0, 1)
     col = (urban[..., None] * city + (1 - urban[..., None]) * (grass * (1 - steep[..., None]) + hill * steep[..., None])).reshape(-1, 3)
     # 法向
@@ -824,7 +875,7 @@ def build_ground(sc, g, polys, data):
                     a, b, c, dd = loc(i, j), loc(i + 1, j), loc(i, j + 1), loc(i + 1, j + 1)
                     tris += [a, b, dd, a, dd, c]
             P = pts[idx]
-            sc.m('ground', P[0, 0] + 1, P[0, 1] + 1).tris(P, np.array(tris), P[:, :2], nor.reshape(-1, 3)[idx], col[idx])
+            sc.m('ground', P[0, 0] + 1, P[0, 1] + 1).tris(P, np.array(tris), P[:, :2] / TEX_M['ground'], nor.reshape(-1, 3)[idx], col[idx])
     # 水
     frame = Polygon([(g.x0, g.y0), (g.x0 + (nx - 1) * 10, g.y0), (g.x0 + (nx - 1) * 10, g.y0 + (ny - 1) * 10), (g.x0, g.y0 + (ny - 1) * 10)])
     for coords in water_polys(data, frame):
@@ -1042,14 +1093,22 @@ def props(g, fronts, edges, polys_tree):
             continue
         pts = shifted(e); L = lengths(pts); nor = normals(pts)
         side = 1 if seed(e['a'], e['b']) % 2 else -1
+        prev = None
         for d in np.arange(12, L[-1] - 6, 34):
             k = int(np.searchsorted(L, d)) - 1
             nl = nor[k] / np.linalg.norm(nor[k]); dirv = pts[k + 1] - pts[k]
             c = pts[k] + dirv * (d - L[k]) / max(L[k + 1] - L[k], 1e-6) + side * nl * (e['w'] / 2 + .35)
             if polys_tree.query(Point(c).buffer(.4)).size:
+                prev = None
                 continue
             out.append([10, round(c[0], 2), round(c[1], 2), round(float(g.z(*c)), 2), round(math.degrees(math.atan2(dirv[1], dirv[0])), 1)])
+            if prev is not None and math.dist(prev, c) < 45:
+                WIRES.append([round(prev[0], 2), round(prev[1], 2), round(float(g.z(*prev)), 2), round(c[0], 2), round(c[1], 2), round(float(g.z(*c)), 2)])
+            prev = c
     return out
+
+
+WIRES = []
 
 
 def blocked_grid(g, polys, data, edges):
@@ -1079,8 +1138,10 @@ MATS = {
     'white': dict(color=(.92, .92, .9), rough=.7), 'yellow': dict(color=(.95, .72, .12), rough=.7), 'red': dict(color=(.75, .12, .1), rough=.7),
     'roof': dict(tex='roof'), 'roof_green': dict(tex='roof_green'), 'roof_red': dict(tex='roof_red'), 'roof_dark': dict(tex='roof_dark'), 'roof_metal_blue': dict(tex='roof_metal_blue', metal=.3, rough=.6), 'roof_metal_white': dict(tex='roof_metal_white', metal=.3, rough=.6),
     'roof_tile_red': dict(tex='roof_tile_red', rough=.8), 'temple': dict(color=(.78, .3, .22), rough=.8),
-    'arcade': dict(color=(.78, .76, .72), rough=.9), 'pillar': dict(color=(.82, .8, .76), rough=.85), 'floor_tile': dict(tex='pavers', color=(.85, .75, .7), rough=.8),
-    'tank_blue': dict(color=(.15, .35, .7), rough=.5), 'water': dict(color=(.25, .38, .42), rough=.15),
+    'arcade': dict(tex='concrete', color=(.66, .64, .6), rough=.9), 'pillar': dict(tex='tile', color=(.86, .82, .76), rough=.85), 'floor_tile': dict(tex='pavers', color=(.85, .75, .7), rough=.8),
+    'tank_blue': dict(color=(.15, .35, .7), rough=.5), 'apron': dict(tex='tile', rough=.8), 'gutter': dict(tex='gutter', rough=.9),
+    'awning_0': dict(tex='awning_0', rough=.5, metal=.2, double=True), 'awning_1': dict(tex='awning_1', rough=.5, metal=.2, double=True),
+    'awning_2': dict(tex='awning_2', rough=.5, metal=.2, double=True), 'awning_3': dict(tex='awning_3', rough=.6, metal=.3, double=True), 'water': dict(color=(.25, .38, .42), rough=.15),
     'signs': dict(tex='signs', rough=.6, kind='sign'), 'signs_food': dict(tex='signs', rough=.5, emit=(.35, .35, .35), kind='sign'),
     'stamp': dict(tex='stamp', rough=.6, emit=(.25, .2, 0)),
     **{f'facade_{i}': dict(tex=f'facade_{i}', rough=.85) for i in range(WALLS)}, **{f'side_{i}': dict(tex=f'side_{i}', rough=.9) for i in range(WALLS)},
@@ -1136,7 +1197,7 @@ def main():
     world = {'version': time.strftime('%Y%m%d%H%M'), 'source': data['source'], 'origin': [LAT0, LON0],
              'ground': {'x0': g.x0, 'y0': g.y0, 'nx': g.nx, 'ny': g.ny, 'step': 10, 'dm': np.round(g.h * 10).astype(int).ravel().tolist()},
              'blocked': {'x0': g.x0, 'y0': g.y0, 'w': W, 'h': H, 'row': int(bits.shape[1])},
-             'nodes': nd, 'edges': ed, 'shops': shops, 'landmarks': marks, 'tour': order, 'tour_m': round(total), 'legs': legs, 'trees': tr, 'props': pr, 'chunks': chunks}
+             'nodes': nd, 'edges': ed, 'shops': shops, 'landmarks': marks, 'tour': order, 'tour_m': round(total), 'legs': legs, 'trees': tr, 'props': pr, 'wires': WIRES, 'chunks': chunks}
     with open(os.path.join(OUT, 'world.json'), 'w') as f:
         json.dump(world, f, ensure_ascii=False, separators=(',', ':'))
     for n in ('world.json', 'blocked.bin'):

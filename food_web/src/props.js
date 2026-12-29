@@ -1,6 +1,6 @@
 // 樹、路邊停的機車、電線桿：用 InstancedMesh，機車和電線桿只擺騎士附近的。
 import {
-  BoxGeometry, Color, CylinderGeometry, DynamicDrawUsage, IcosahedronGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, TorusGeometry,
+  BoxGeometry, BufferGeometry, CapsuleGeometry, Color, CylinderGeometry, Float32BufferAttribute, LineBasicMaterial, LineSegments, DynamicDrawUsage, IcosahedronGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, TorusGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -8,21 +8,36 @@ const paint = (g, c) => { const n = g.attributes.position.count; const a = new F
 const put = (g, x, y, z, rx = 0, ry = 0, rz = 0) => { g.rotateX(rx); g.rotateY(ry); g.rotateZ(rz); g.translate(x, y, z); return g; };
 const clean = (g) => { const o = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(o.attributes)) if (!['position', 'normal', 'color'].includes(k)) o.deleteAttribute(k); return o; };
 
-/** 機車：車頭朝 +X，原點在地上兩輪中間。車身是白色（給 instanceColor 上漆），輪子、座墊是黑的。 */
+/** 機車：車頭朝 +X，原點在地上兩輪中間。車身是白色（給 instanceColor 上漆），輪子、座墊是黑的。
+ *  照台灣常見的速克達：低踏板、圓弧的後車殼、前面有擋板和置物籃，後面有牌照和尾燈。 */
 function scooter() {
-  const W = 0xffffff; const K = 0x1c1c1e; const G = 0x9a9ea2;
+  const W = 0xffffff; const K = 0x1c1c1e; const G = 0x9a9ea2; const R = 0xb3161b; const P = 0xe8e6dc;
+  const cap = (r, l, x, y, z, rz = 0, sy = 1, sz = 1) => new CapsuleGeometry(r, l, 4, 10).rotateZ(rz).scale(1, sy, sz).translate(x, y, z);
   const parts = [
-    paint(put(new BoxGeometry(1.15, 0.32, 0.42), -0.05, 0.42, 0), W),          // 腳踏板和車身
-    paint(put(new BoxGeometry(0.62, 0.34, 0.44), -0.36, 0.7, 0), W),            // 後車殼
-    paint(put(new BoxGeometry(0.66, 0.12, 0.32), -0.33, 0.92, 0), K),           // 座墊
-    paint(put(new BoxGeometry(0.16, 0.66, 0.46), 0.5, 0.72, 0, 0, 0, -0.32), W), // 前面的擋風板
-    paint(put(new BoxGeometry(0.08, 0.06, 0.62), 0.62, 1.08, 0), K),            // 把手
-    paint(put(new BoxGeometry(0.1, 0.16, 0.22), 0.7, 0.92, 0), G),              // 大燈
-    paint(put(new TorusGeometry(0.2, 0.075, 6, 12), 0.5, 0.25, 0), K),
-    paint(put(new TorusGeometry(0.2, 0.075, 6, 12), -0.52, 0.25, 0), K),
+    paint(put(new BoxGeometry(0.62, 0.08, 0.36), 0.02, 0.36, 0), K),                 // 踏板
+    paint(put(new BoxGeometry(0.62, 0.16, 0.3), 0.02, 0.27, 0), W),                  // 踏板下的車身
+    paint(cap(0.2, 0.46, -0.42, 0.6, 0, PI2, 0.85, 1.05), W),                                   // 圓圓的後車殼
+    paint(put(new BoxGeometry(0.7, 0.24, 0.4), -0.42, 0.52, 0), W),
+    paint(cap(0.14, 0.42, -0.38, 0.84, 0, PI2, 0.45, 1.1), K),                                     // 座墊
+    paint(put(new BoxGeometry(0.14, 0.72, 0.42), 0.43, 0.66, 0, 0, 0, -0.28), W),     // 前擋板
+    paint(cap(0.05, 0.42, 0.58, 0.86, 0, -0.32), G),                                   // 龍頭管
+    paint(put(new BoxGeometry(0.16, 0.12, 0.5), 0.66, 1.12, 0), W),                   // 車頭
+    paint(put(new CapsuleGeometry(0.022, 0.66, 4, 8), 0.62, 1.12, 0, Math.PI / 2), K), // 把手
+    paint(put(new BoxGeometry(0.06, 0.12, 0.2), 0.75, 1.1, 0), P),                    // 大燈
+    paint(put(new BoxGeometry(0.015, 0.2, 0.015), 0.6, 1.22, 0.3, 0.3), K), paint(put(new BoxGeometry(0.015, 0.2, 0.015), 0.6, 1.22, -0.3, -0.3), K), // 後照鏡
+    paint(put(new BoxGeometry(0.025, 0.07, 0.12), 0.6, 1.32, 0.34), G), paint(put(new BoxGeometry(0.025, 0.07, 0.12), 0.6, 1.32, -0.34), G),
+    paint(put(new BoxGeometry(0.03, 0.16, 0.3), -0.86, 0.5, 0), P),                    // 牌照
+    paint(put(new BoxGeometry(0.05, 0.07, 0.24), -0.8, 0.72, 0), R),                   // 尾燈
+    paint(put(new BoxGeometry(0.36, 0.06, 0.06), -0.3, 0.26, 0.2), G),                 // 排氣管
+    paint(put(new CylinderGeometry(0.21, 0.21, 0.1, 14), 0.62, 0.21, 0, Math.PI / 2), K),  // 前輪
+    paint(put(new CylinderGeometry(0.21, 0.21, 0.12, 14), -0.55, 0.21, 0, Math.PI / 2), K), // 後輪
+    paint(put(new CylinderGeometry(0.1, 0.1, 0.12, 8), 0.62, 0.21, 0, Math.PI / 2), G),
+    paint(put(new CylinderGeometry(0.1, 0.1, 0.14, 8), -0.55, 0.21, 0, Math.PI / 2), G),
+    paint(put(new BoxGeometry(0.26, 0.05, 0.3), 0.6, 0.47, 0, 0, 0, -0.28), W),       // 前土除
   ];
   return mergeGeometries(parts.map(clean));
 }
+const PI2 = Math.PI / 2;
 
 function pole() {
   return mergeGeometries([
@@ -54,6 +69,22 @@ export function create_props(scene, w, lit) {
     const im = new InstancedMesh(kinds[k], mat, list.length); im.castShadow = true; im.receiveShadow = true;
     list.forEach(([x, y, z], i) => im.setMatrixAt(i, at(x, y, z, (x * 37) % 360, 0.8 + ((y * 3.7) % 0.5))));
     im.computeBoundingSphere(); scene.add(im);
+  }
+  // 電線：兩根電線桿之間三條，中間往下垂，全部一次畫
+  if (w.wires?.length) {
+    const v = []; const N = 8;
+    for (const [x0, y0, z0, x1, y1, z1] of w.wires) {
+      const L = Math.hypot(x1 - x0, y1 - y0); const sag = Math.min(1.2, 0.012 * L * L / 10);
+      const dx = -(y1 - y0) / (L || 1); const dy = (x1 - x0) / (L || 1);
+      for (const [h, off] of [[9.4, 0.7], [9.4, -0.7], [10.1, 0]]) {
+        for (let i = 0; i < N; i++) for (const t of [i / N, (i + 1) / N]) {
+          const x = x0 + (x1 - x0) * t + dx * off; const y = y0 + (y1 - y0) * t + dy * off; const z = z0 + (z1 - z0) * t + h - sag * 4 * t * (1 - t);
+          v.push(x, z, -y);
+        }
+      }
+    }
+    const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(v, 3));
+    const lines = new LineSegments(g, new LineBasicMaterial({ color: 0x23262a, transparent: true, opacity: 0.85, fog: true })); scene.add(lines);
   }
   // 機車、電線桿：附近 230 公尺內的
   const bikes = w.props.filter((p) => p[0] < 10); const poles = w.props.filter((p) => p[0] === 10);

@@ -1,12 +1,14 @@
 // 彰化美食地圖騎車版：載入 food/build.py 產生的場景，騎腳踏車照導覽逛 20 家店。
 import {
-  ACESFilmicToneMapping, CanvasTexture, Color, DirectionalLight, Fog, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, PCFSoftShadowMap,
-  PerspectiveCamera, RepeatWrapping, Scene, Texture, ClampToEdgeWrapping, SRGBColorSpace, Sprite, SpriteMaterial, Vector3, WebGLRenderer, BufferGeometry, BufferAttribute,
+  ACESFilmicToneMapping, CanvasTexture, Color, DirectionalLight, Fog, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, PCFShadowMap, LineBasicMaterial, LineSegments,
+  PerspectiveCamera, RepeatWrapping, Scene, Texture, ClampToEdgeWrapping, DataTexture, RedFormat, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, Sprite, SpriteMaterial, Vector3, WebGLRenderer, BufferGeometry, BufferAttribute,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { create_bike } from '../../ride_web/src/bike.js';
-import { lit } from '../../ride_web/src/material.js';
+import { create_post } from '../../ride_web/src/post.js';
+import { create_sky } from '../../ride_web/src/sky.js';
+import { lit, shared } from '../../ride_web/src/material.js';
 import { create_blocked, create_ground, create_nav, follow } from './nav.js';
 import { create_props } from './props.js';
 import { autopilot, step } from './ride.js';
@@ -21,23 +23,55 @@ const BASE = `${import.meta.env.BASE_URL}world/`;
 
 // ---- 畫面 ----
 const renderer = new WebGLRenderer({ canvas: $('view'), antialias: !small, powerPreference: 'high-performance' });
-renderer.toneMapping = ACESFilmicToneMapping; renderer.outputColorSpace = SRGBColorSpace; renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFSoftShadowMap;
+renderer.toneMapping = ACESFilmicToneMapping; renderer.outputColorSpace = SRGBColorSpace; renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap;
 renderer.setPixelRatio(min(devicePixelRatio || 1, small ? 1.5 : 2));
 const scene = new Scene(); const camera = new PerspectiveCamera(64, 1, 0.15, 1600);
-const sun = new DirectionalLight('#fff3e2', 2.6); sun.castShadow = true; const SH = small ? 45 : 70;
-sun.shadow.mapSize.setScalar(small ? 1536 : 3072); Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 400 }); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.05;
-const sky = new HemisphereLight('#dfeaf2', '#8a8274', 1.2); scene.add(sun, sun.target, sky);
+const sun = new DirectionalLight('#fff3e2', 2.6); sun.castShadow = true; const SH = small ? 45 : 80;
+sun.shadow.mapSize.setScalar(small ? 2048 : 4096); Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 500 }); sun.shadow.bias = -0.00012; sun.shadow.normalBias = 0.06;
+const hemi = new HemisphereLight('#dfeaf2', '#8a8274', 0.45); scene.add(sun, sun.target, hemi);
+// 天空、環境光、接觸陰影和光暈都借用騎車版（ride_web）的寫法，看起來一致
+const sky = create_sky(renderer); scene.add(sky.mesh); shared.tNoise.value = noise_texture();
+const post = small ? null : create_post(renderer, scene, camera); shared.uMark.value = 0;
 const TIMES = {
-  day: { label: '白天', sky: '#b9d3e4', fog: '#cfdde3', sun: [-0.45, 0.62, 0.35], sunColor: '#fff3e2', sunPower: 2.6, hemi: 1.2, exposure: 1.0, signs: 0.35 },
-  dusk: { label: '黃昏', sky: '#e9b48a', fog: '#e2b996', sun: [-0.8, 0.18, 0.3], sunColor: '#ffb070', sunPower: 2.2, hemi: 0.8, exposure: 1.05, signs: 0.9 },
-  night: { label: '夜晚', sky: '#152030', fog: '#1d2836', sun: [0.3, 0.5, -0.4], sunColor: '#8fa6d8', sunPower: 0.25, hemi: 0.35, exposure: 1.25, signs: 2.2 },
+  day: { label: '白天', sun: [-0.55, 0.72, 0.42], sunColor: '#fff0d8', sunPower: 3.6, top: '#3f7fc0', mid: '#9cc4e2', low: '#d9e6ea', ambient: 1.0, hemi: 0.45, exposure: 1.0, signs: 0.35, bloom: 0.08, lamps: 0 },
+  dusk: { label: '黃昏', sun: [-0.9, 0.21, 0.42], sunColor: '#ffa05c', sunPower: 3.8, top: '#5877ab', mid: '#dcae93', low: '#ffcf96', ambient: 1.1, hemi: 0.5, exposure: 1.25, signs: 1.0, bloom: 0.24, lamps: 0.35 },
+  night: { label: '夜晚', sun: [-0.5, 0.75, 0.62], sunColor: '#9aa8cc', sunPower: 0.35, top: '#070a12', mid: '#14151f', low: '#46342b', ambient: 3.0, hemi: 0.4, exposure: 1.25, signs: 2.4, bloom: 0.5, lamps: 1 },
 };
 let time = 'day'; const sun_dir = new Vector3();
 const sign_mats = [];
 function set_time(name) {
-  time = name; const t = TIMES[name]; scene.background = new Color(t.sky); scene.fog = new Fog(t.fog, 160, name === 'night' ? 650 : 1400);
-  sun_dir.set(...t.sun).normalize(); sun.color.set(t.sunColor); sun.intensity = t.sunPower; sky.intensity = t.hemi; renderer.toneMappingExposure = t.exposure;
+  time = name; const t = TIMES[name]; scene.fog = new Fog(t.low, 140, name === 'night' ? 600 : 1300);
+  sun_dir.set(...t.sun).normalize(); sun.color.set(t.sunColor); sun.intensity = t.sunPower; hemi.intensity = t.hemi; hemi.color.set(t.mid); renderer.toneMappingExposure = t.exposure;
+  scene.environment = sky.set(t, sun_dir); scene.environmentIntensity = t.ambient;
   for (const m of sign_mats) m.emissiveIntensity = t.signs; $('b_time').textContent = t.label;
+}
+function noise_texture() {   // 跟 ride_web/src/material.js 同一個做法：幾層平滑雜訊疊起來
+  const n = 256; const a = new Float32Array(n * n); let amp = 1; let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let f = 4; f <= 128; f *= 2, amp *= 0.62) {
+    const g = Float32Array.from({ length: f * f }, rnd);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const u = x * f / n; const v = y * f / n; const i = Math.floor(u); const j = Math.floor(v); const sm = (t) => t * t * (3 - 2 * t); const p = sm(u - i); const q = sm(v - j);
+      const at = (a1, b1) => g[((j + b1) % f) * f + (i + a1) % f];
+      a[y * n + x] += amp * ((at(0, 0) * (1 - p) + at(1, 0) * p) * (1 - q) + (at(0, 1) * (1 - p) + at(1, 1) * p) * q - 0.5);
+    }
+  }
+  const t = new DataTexture(Uint8Array.from(a, (v) => Math.max(0, Math.min(255, 128 + v * 110))), n, n, RedFormat);
+  t.wrapS = t.wrapT = RepeatWrapping; t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
+/** 牆面、路面加一層照世界座標的髒污：深淺不一、牆腳比較黑，同一張貼圖重複才不明顯 */
+function grime(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.tNoise = shared.tNoise;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform sampler2D tNoise;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { float n1 = texture2D(tNoise, vW.xz * 0.013 + vW.y * 0.004).r, n2 = texture2D(tNoise, vW.xz * 0.11 + vW.y * 0.05).r;
+          float dirt = mix(0.78, 1.06, n1) * mix(0.9, 1.04, n2);
+          vec3 nw = normalize(cross(dFdx(vW), dFdy(vW)));
+          if (abs(nw.y) < 0.5) dirt *= mix(0.74, 1.0, smoothstep(-0.2, 1.6, fract(vW.y / 3.2) * 3.2));
+          diffuseColor.rgb *= dirt; }`);
+  };
+  m.customProgramCacheKey = () => 'grime';
 }
 
 // ---- 狀態 ----
@@ -95,6 +129,7 @@ function prepare(m) {
   if (['white', 'yellow', 'red', 'stamp'].includes(name)) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; }
   if (m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
   if (kind === 'ground') m.vertexColors = true;
+  if (m.map && kind !== 'sign' && !['stamp', 'water'].includes(name)) grime(m);
 }
 function add(root) {
   root.traverse((o) => {
@@ -256,9 +291,9 @@ function place_camera(dt) {
   let ex = me.x - c[0] * back; let ey = me.y - c[1] * back;
   // 鏡頭別鑽進房子：往騎士拉近
   for (let k = 0; k < 6 && blocked(ex, ey); k++) { ex = me.x - c[0] * back * (1 - (k + 1) * 0.15); ey = me.y - c[1] * back * (1 - (k + 1) * 0.15); }
-  const ez = max(ground(ex, ey) + 0.6, me.z + 2.25);
+  const ez = max(min(ground(ex, ey), me.z + 1.2) + 0.6, me.z + 2.25);   // 地面格子在高架、路堤旁邊會突然變高，鏡頭別跟著跳上去
   eye.set(ex, ez, -ey); look.set(me.x + c[0] * 5, me.z + 1.25, -(me.y + c[1] * 5));
-  camera.position.lerp(eye, state.riding ? min(1, dt * 8) : 1); camera.lookAt(look);
+  camera.position.lerp(eye, state.riding && !state.snap ? min(1, dt * 8) : 1); camera.lookAt(look);
 }
 
 // ---- 小地圖 ----
@@ -309,11 +344,12 @@ function frame(now) {
       for (const m of w.landmarks) { const d = hypot(m.x - me.x, m.y - me.y); if (d < 70 && state.landmark !== m.name) { state.landmark = m.name; sign(m.name, m.en); } }
     }
   }
-  renderer.render(scene, camera);
+  if (post) post.render(TIMES[time].bloom); else renderer.render(scene, camera);
 }
-function resize() { const W = innerWidth; const H = innerHeight; renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); }
+function resize() { const W = innerWidth; const H = innerHeight; renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); const r = renderer.getPixelRatio(); post?.resize(Math.round(W * r), Math.round(H * r)); }
 addEventListener('resize', resize); resize();
 requestAnimationFrame(frame);
+window.__food = { scene, me, state, input, get bike() { return bike; }, get ground() { return ground; }, aim: (i) => aim(i), camera, shared_mats, tex_cache, renderer, get w() { return w; }, set_time: (n) => set_time(n) }; // 測試用（test/ 的截圖程式）
 load().catch((e) => { console.error(e); $('go').textContent = `載入失敗：${e.message}`; });
 // 起始畫面：慢慢繞著彰化車站轉
 function idle_camera(now) {
