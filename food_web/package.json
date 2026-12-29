@@ -1,0 +1,21 @@
+{
+  "name": "changhua-food-ride",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "world": "python3 ../food/build.py && node compress.mjs",
+    "dev": "vite",
+    "build": "vite build --base ./"
+  },
+  "dependencies": {
+    "three": "^0.186.1"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6",
+    "@gltf-transform/cli": "^4.2.1",
+    "@gltf-transform/core": "^4.2.1",
+    "@gltf-transform/extensions": "^4.2.1",
+    "@gltf-transform/functions": "^4.2.1",
+    "meshoptimizer": "^1.2.0"
+  }
+}

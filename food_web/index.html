@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#cfdde3">
+<title>彰化美食地圖：騎腳踏車逛老街</title>
+<meta name="claude:search" content="在 3D 的彰化市街道上騎腳踏車，照導覽路線逛 20 家有名的小吃店，到店會蓋章。畫面有小地圖、下一站提示、路名和中英文路牌，可以用鍵盤或手機搖桿騎。類似單車導覽遊戲、美食地圖。">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="view" aria-label="彰化市區的 3D 街景"></canvas>
+<div id="hud" hidden>
+  <div id="next" role="status"><i id="arrow"></i><div><small id="next_label">下一站</small><b id="next_name"></b><span id="next_note"></span></div></div>
+  <div class="map"><canvas id="map"></canvas><p id="street"></p></div>
+  <div id="sign" aria-hidden="true"><b></b><small></small></div>
+  <div id="count" aria-live="assertive"></div>
+  <div class="speed"><b id="kmh">0</b><span>km/h</span><em id="done"></em></div>
+  <div class="tools">
+    <button id="b_list" title="店家清單（L）">清單</button><button id="b_view" title="切換視角（V）">視角</button><button id="b_auto" title="照路線自動騎（R）">自動騎</button><button id="b_time" title="換時段（T）">白天</button>
+  </div>
+  <div class="touch"><div id="stick"><i></i></div><div class="pedals"><button id="b_brake">煞車</button><button id="b_ride">踩</button></div></div>
+</div>
+<section id="arrive" hidden>
+  <div class="card">
+    <div class="stamp" id="stamp_no"></div>
+    <h2 id="a_name"></h2>
+    <p class="dish" id="a_dish"></p>
+    <p class="addr" id="a_addr"></p>
+    <p class="src" id="a_src"></p>
+    <button id="a_next">下一站</button>
+  </div>
+</section>
+<section id="list" hidden>
+  <div class="card">
+    <h2>彰化市美食清單</h2>
+    <p class="lead">點一家就帶路過去。導覽順序是從彰化車站出發、最後騎回老家。</p>
+    <ol id="shops"></ol>
+    <button id="l_close">回去騎車</button>
+  </div>
+</section>
+<section id="start">
+  <div class="card">
+    <h1>彰化美食地圖</h1>
+    <p class="lead">騎腳踏車逛彰化市 20 家有名的小吃店：肉圓、爌肉飯、貓鼠麵、木瓜牛乳。道路和房子照真實地圖鋪，路寬照兩排房子之間量的。</p>
+    <div id="from" role="radiogroup" aria-label="從哪裡出發"></div>
+    <button id="go" disabled>載入中 0%</button>
+    <p class="keys"></p>
+    <details><summary>資料來源與說明</summary>
+      <p>道路、建築輪廓：Overture Maps Foundation（ODbL，資料主要來自 OpenStreetMap 貢獻者）。地形：Copernicus GLO-30（ESA）。店家名單取自食尚玩家的彰化市美食文章，座標用 Overture 地點資料核對（CDLA Permissive 2.0）；正彰化肉圓的位置是照門牌推估的。</p>
+      <p>路寬是照路兩邊房子之間的距離估的，樓高、店面、招牌、窗戶、水塔和路邊機車是隨機產生的，不是現場實況。營業時間請以店家公告為準。</p>
+      <ul id="sources"></ul>
+    </details>
+  </div>
+</section>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
