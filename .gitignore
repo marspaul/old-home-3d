@@ -12,3 +12,5 @@ film/frames_*/
 film/data/
 ride_web/public/world/
 cc0/
+# 美食地圖騎車版的場景（food/build.py 產生）
+food_web/public/world/

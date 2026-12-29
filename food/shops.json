@@ -1,0 +1,307 @@
+{
+ "note": "店家名單取自 sources 列的食尚玩家文章；座標見 coord。地址照文章。",
+ "shops": [
+  {
+   "id": 1,
+   "name": "阿三肉圓",
+   "kind": "肉圓",
+   "dish": "豪華干貝肉圓、龍骨髓湯",
+   "address": "彰化市三民路242號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642"
+   ],
+   "lat": 24.08548,
+   "lon": 120.5432104,
+   "coord": "Overture 地點「阿三肉圓」（No. 242號, Sanmin Rd）"
+  },
+  {
+   "id": 2,
+   "name": "老担阿璋肉圓",
+   "kind": "肉圓",
+   "dish": "肉圓",
+   "address": "彰化市長安街144號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642",
+    "https://supertaste.tvbs.com.tw/review/323338",
+    "https://supertaste.tvbs.com.tw/amp/kids/344375"
+   ],
+   "lat": 24.0795612,
+   "lon": 120.5393182,
+   "coord": "Overture 地點「彰化老担阿璋肉圓」（No. 144號, Chang'an St）"
+  },
+  {
+   "id": 3,
+   "name": "北門口肉圓",
+   "kind": "肉圓",
+   "dish": "干貝肉圓",
+   "address": "彰化市中正路一段494號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642"
+   ],
+   "lat": 24.0822465,
+   "lon": 120.5412208,
+   "coord": "Overture 地點「北門口肉圓」（No. 494號, Section 1, Zhongzheng Rd）"
+  },
+  {
+   "id": 4,
+   "name": "正彰化肉圓",
+   "kind": "肉圓",
+   "dish": "香菇肉圓、蛋黃肉圓、阿嬤酸菜豬肚盅",
+   "address": "彰化市陳稜路203號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642"
+   ],
+   "lat": 24.07941,
+   "lon": 120.53927,
+   "coord": "推估：陳稜路 195 號和 209 號兩家店座標的中間"
+  },
+  {
+   "id": 5,
+   "name": "阿泉爌肉飯",
+   "kind": "爌肉飯",
+   "dish": "爌肉飯",
+   "address": "彰化市成功路216號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642",
+    "https://supertaste.tvbs.com.tw/review/323338",
+    "https://supertaste.tvbs.com.tw/amp/kids/344375"
+   ],
+   "lat": 24.0802509,
+   "lon": 120.5415776,
+   "coord": "Overture 地點「阿泉爌肉飯」（No. 216號, Chenggong Rd）"
+  },
+  {
+   "id": 6,
+   "name": "老店朱爌肉飯",
+   "kind": "爌肉飯",
+   "dish": "爌肉飯、白菜滷",
+   "address": "彰化市中民街31號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642"
+   ],
+   "lat": 24.0854075,
+   "lon": 120.5471259,
+   "coord": "Overture 地點「老朱爌肉飯」（中民街31號）"
+  },
+  {
+   "id": 7,
+   "name": "過溝仔榕樹下爌肉飯",
+   "kind": "爌肉飯",
+   "dish": "爌肉飯、肉羹",
+   "address": "彰化市彰美路一段132巷3號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642"
+   ],
+   "lat": 24.088069,
+   "lon": 120.539024,
+   "coord": "Overture 地點「過溝仔榕樹下爌肉飯」（彰美路一段132巷3號）"
+  },
+  {
+   "id": 8,
+   "name": "廣美香鹹豬肉飯",
+   "kind": "爌肉飯",
+   "dish": "鹹豬肉飯",
+   "address": "彰化市中正路一段333號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/amp/kids/344375"
+   ],
+   "lat": 24.0830854,
+   "lon": 120.545024,
+   "coord": "Overture 地點「廣美香鹹豬肉飯」（No. 333號, Section 1, Zhongzheng Rd）"
+  },
+  {
+   "id": 9,
+   "name": "貓鼠麵",
+   "kind": "麵",
+   "dish": "三寶麵、滷豬腳",
+   "address": "彰化市陳稜路223號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642",
+    "https://supertaste.tvbs.com.tw/review/323338"
+   ],
+   "lat": 24.0794651,
+   "lon": 120.5388801,
+   "coord": "Overture 地點「貓鼠麵」（No. 223, Chenleng Rd）"
+  },
+  {
+   "id": 10,
+   "name": "阿添蛤仔麵",
+   "kind": "麵",
+   "dish": "蛤仔麵、骨仔肉麵、雞捲",
+   "address": "彰化市民族路455號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642",
+    "https://supertaste.tvbs.com.tw/amp/kids/344375"
+   ],
+   "lat": 24.0762494,
+   "lon": 120.5401378,
+   "coord": "Overture 地點「阿添蛤仔麵」（No. 455號, Minzu Rd）"
+  },
+  {
+   "id": 11,
+   "name": "阿樹擔仔麵",
+   "kind": "麵",
+   "dish": "蛤仔麵、蚵仔麵、雞捲",
+   "address": "彰化市永興街55號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642"
+   ],
+   "lat": 24.0791945,
+   "lon": 120.5384114,
+   "coord": "Overture 地點「阿樹擔仔麵」（永興街55號）"
+  },
+  {
+   "id": 12,
+   "name": "林家素食麵",
+   "kind": "麵",
+   "dish": "素食麵",
+   "address": "彰化市永樂街147號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/review/323338"
+   ],
+   "lat": 24.0768198,
+   "lon": 120.5401598,
+   "coord": "Overture 地點「林家素食」（No. 145.147號, Yongle St）"
+  },
+  {
+   "id": 13,
+   "name": "車路口肉羹",
+   "kind": "小吃",
+   "dish": "綜合麵線糊、肉羹",
+   "address": "彰化市中正路一段314號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642",
+    "https://supertaste.tvbs.com.tw/amp/kids/344375"
+   ],
+   "lat": 24.0832788,
+   "lon": 120.5454696,
+   "coord": "Overture 地點「車路口肉羹」（No. 314, Section 1, Zhongzheng Rd）"
+  },
+  {
+   "id": 14,
+   "name": "杉行碗粿",
+   "kind": "小吃",
+   "dish": "碗粿、干貝蛋黃碗粿",
+   "address": "彰化市成功路312號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642",
+    "https://supertaste.tvbs.com.tw/amp/kids/344375"
+   ],
+   "lat": 24.0828286,
+   "lon": 120.5413156,
+   "coord": "Overture 地點「彰化杉行碗粿」（No. 312號, Chenggong Rd）"
+  },
+  {
+   "id": 15,
+   "name": "貴美潤餅",
+   "kind": "小吃",
+   "dish": "潤餅",
+   "address": "彰化市永樂街231號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642",
+    "https://supertaste.tvbs.com.tw/review/323338"
+   ],
+   "lat": 24.0775554,
+   "lon": 120.5383568,
+   "coord": "Overture 地點「貴美潤餅」（No. 231號, Yongle St）"
+  },
+  {
+   "id": 16,
+   "name": "阿益蒸餃",
+   "kind": "小吃",
+   "dish": "蒸餃",
+   "address": "彰化市成功路92之1號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/review/323338"
+   ],
+   "lat": 24.0772755,
+   "lon": 120.5416467,
+   "coord": "Overture 地點「阿益蒸餃」（No. 92之1號, Chenggong Rd）"
+  },
+  {
+   "id": 17,
+   "name": "阿貞炸饅頭",
+   "kind": "點心",
+   "dish": "咖哩饅頭",
+   "address": "彰化市民生南路76之2號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/review/323338"
+   ],
+   "lat": 24.0739666,
+   "lon": 120.5423218,
+   "coord": "Overture 地點「阿貞炸饅頭」（No. 76之2號, Minsheng S Rd）"
+  },
+  {
+   "id": 18,
+   "name": "古月館糯米炸",
+   "kind": "點心",
+   "dish": "糯米炸",
+   "address": "彰化市太平街50號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642"
+   ],
+   "lat": 24.0772855,
+   "lon": 120.5430132,
+   "coord": "Overture 地點「古月馆糯米炸」（No. 50, Taiping St）"
+  },
+  {
+   "id": 19,
+   "name": "永樂街八寶冰",
+   "kind": "冰品",
+   "dish": "八寶冰、布丁牛奶",
+   "address": "彰化市永樂街61號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642"
+   ],
+   "lat": 24.0764021,
+   "lon": 120.5424271,
+   "coord": "Overture 地點「永樂街八寶冰」（No. 61號, Yongle St）"
+  },
+  {
+   "id": 20,
+   "name": "彰化木瓜牛乳大王",
+   "kind": "冰品",
+   "dish": "木瓜牛奶、傳統刨冰",
+   "address": "彰化市中華路37號",
+   "sources": [
+    "https://supertaste.tvbs.com.tw/food/357642",
+    "https://supertaste.tvbs.com.tw/amp/kids/344375"
+   ],
+   "lat": 24.0780981,
+   "lon": 120.543397,
+   "coord": "Overture 地點「彰化木瓜牛乳大王」（中華路37號）"
+  }
+ ],
+ "landmarks": [
+  {
+   "name": "臺鐵彰化車站",
+   "en": "Changhua Station",
+   "lat": 24.0816303,
+   "lon": 120.5385715
+  },
+  {
+   "name": "彰化扇形車庫",
+   "en": "Roundhouse",
+   "lat": 24.0856032,
+   "lon": 120.5401118
+  },
+  {
+   "name": "彰化孔子廟",
+   "en": "Confucius Temple",
+   "lat": 24.0785018,
+   "lon": 120.5435494
+  },
+  {
+   "name": "南瑤宮",
+   "en": "Nanyao Temple",
+   "lat": 24.0676999,
+   "lon": 120.5383489
+  },
+  {
+   "name": "八卦山大佛牌樓",
+   "en": "Buddha Gate",
+   "lat": 24.0770409,
+   "lon": 120.5490429
+  }
+ ]
+}
