@@ -1,7 +1,7 @@
 // 彰化美食地圖騎車版：載入 food/build.py 產生的場景，騎腳踏車照導覽逛 20 家店。
 import {
   ACESFilmicToneMapping, CanvasTexture, Color, DirectionalLight, Fog, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, PCFSoftShadowMap,
-  PerspectiveCamera, RepeatWrapping, Scene, TextureLoader, ClampToEdgeWrapping, SRGBColorSpace, Sprite, SpriteMaterial, Vector3, WebGLRenderer, BufferGeometry, BufferAttribute,
+  PerspectiveCamera, RepeatWrapping, Scene, Texture, ClampToEdgeWrapping, SRGBColorSpace, Sprite, SpriteMaterial, Vector3, WebGLRenderer, BufferGeometry, BufferAttribute,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -76,10 +76,12 @@ async function load() {
 let later = null;
 const shared_mats = new Map();
 const FLAT = new Set(['ground', 'asphalt', 'white', 'yellow', 'red', 'pavers', 'concrete', 'stamp', 'ballast', 'water', 'floor_tile']);   // 貼在地上的，不投影子
-const tex_cache = new Map(); const tex_loader = new TextureLoader();
+const tex_cache = new Map();
 function texture(uri) {
   if (!tex_cache.has(uri)) {
-    const t = tex_loader.load(`${BASE}${uri}?v=${w.version}`); t.flipY = false; t.colorSpace = SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    // 用 fetch 讀成 ImageBitmap：有些頁面不讓 <img> 載檔案，fetch 可以
+    const t = new Texture(); t.flipY = false; t.colorSpace = SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    fetch(`${BASE}${uri}?v=${w.version}`).then((r) => r.blob()).then((b) => createImageBitmap(b)).then((img) => { t.image = img; t.needsUpdate = true; }).catch((e) => console.warn(uri, e));
     if (/signs|stamp/.test(uri)) t.wrapS = t.wrapT = ClampToEdgeWrapping; else t.wrapS = t.wrapT = RepeatWrapping;
     tex_cache.set(uri, t);
   }

@@ -7,7 +7,8 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { meshopt, prune, quantize } from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
 
-const dir = path.join(path.dirname(url.fileURLToPath(import.meta.url)), 'public', 'world');
+const at = process.argv.indexOf('--dir');
+const dir = at > 0 ? path.resolve(process.argv[at + 1]) : path.join(path.dirname(url.fileURLToPath(import.meta.url)), 'public', 'world');
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
 let total = 0;
