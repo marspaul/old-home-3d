@@ -14,7 +14,7 @@ import textures  # noqa: E402
 w = json.load(open(os.path.join(HERE, '..', 'food_web', 'public', 'world', 'world.json')))
 data = json.load(open(os.path.join(HERE, 'data', 'changhua.json')))
 out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/map.png'
-X0, Y0, X1, Y1 = map(float, sys.argv[2:6]) if len(sys.argv) > 5 else (-1850, -1350, 250, 650)
+X0, Y0, X1, Y1 = map(float, sys.argv[2:6]) if len(sys.argv) > 5 else (-805, -1110, 1295, 890)
 S = float(os.environ.get("S", 1.0))   # 每公尺幾個像素
 W, H = int((X1 - X0) * S), int((Y1 - Y0) * S)
 img = Image.new('RGB', (W, H), (232, 230, 222)); d = ImageDraw.Draw(img)
