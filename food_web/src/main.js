@@ -163,7 +163,7 @@ function make_pins() {
 }
 
 // ---- 清單、出發點 ----
-const FROM = [{ id: 'station', name: '彰化車站', note: '照導覽順序逛 20 家，最後騎回老家' }, { id: 'home', name: '老家', note: '從中正路的老家出發，先去最近的一家' }];
+const FROM = [{ id: 'station', name: '彰化車站', note: '從車站前出發' }, { id: 'shop', name: '隨便一家店', note: '從其中一家店門口出發' }];
 let picked = 'station';
 function make_lists() {
   const f = $('from'); f.innerHTML = '';
@@ -180,12 +180,19 @@ function make_lists() {
   $('done').textContent = `已吃 ${w.shops.filter((s) => visited.has(s.id)).length}／${w.shops.length} 家`;
   $('done').textContent = `已吃 ${[...visited].filter((id) => w.shops.some((s) => s.id === id)).length}／${w.shops.length} 家`;
 }
-function next_target() { const k = w.tour.find((i) => !visited.has(w.shops[i].id)); return k ?? null; }
+/** 下一家：還沒吃過的店裡離現在最近的（照路程算太慢，用直線距離挑） */
+function next_target(skip = -1) {
+  let best = null; let bd = 1e9;
+  w.shops.forEach((s, i) => { if (i !== skip && !visited.has(s.id)) { const d = hypot(s.x - me.x, s.y - me.y); if (d < bd) { bd = d; best = i; } } });
+  return best;
+}
+const eaten = () => w.shops.filter((s) => visited.has(s.id)).length;
 
 // ---- 導航 ----
 function aim(i) {
   state.target = i; state.hint = 0;
-  const goal = i === 'home' ? w.landmarks.find((m) => m.name === '老家') : w.shops[i];
+  if (i == null) { state.path = null; state.goal = null; draw_route(); $('next_label').textContent = `已吃 ${eaten()}／${w.shops.length} 家`; $('next_name').textContent = '20 家都吃完了'; $('next_note').textContent = '想再去哪一家，打開清單點它'; return; }
+  const goal = w.shops[i];
   const node = goal.node; state.path = nav.route(me.x, me.y, goal.x, goal.y, node, (x, y) => !blocked(x, y)); state.goal = goal;
   draw_route(); show_next();
 }
@@ -210,21 +217,19 @@ const route_mat = (() => {
 })();
 function show_next() {
   const g = state.goal; if (!g) return;
-  if (state.target === 'home') { $('next_label').textContent = '20 家都吃完了'; $('next_name').textContent = '騎回老家'; $('next_note').textContent = ''; return; }
-  const k = order_of(state.target);
-  $('next_label').textContent = `下一站 ${k}／${w.shops.length}`; $('next_name').textContent = g.name; $('next_note').textContent = `${g.dish}｜${g.address.replace('彰化市', '')}`;
+  $('next_label').textContent = `下一家（已吃 ${eaten()}／${w.shops.length}）`; $('next_name').textContent = g.name; $('next_note').textContent = `${g.dish}｜${g.address.replace('彰化市', '')}`;
 }
 
 // ---- 到店 ----
 function arrive(i) {
-  const s = w.shops[i]; const first = !visited.has(s.id); visited.add(s.id); save();
-  $('stamp_no').innerHTML = `第 ${order_of(i)} 站<br>吃過了`; $('a_name').textContent = s.name; $('a_dish').textContent = `招牌：${s.dish}`; $('a_addr').textContent = s.address;
+  const s = w.shops[i]; const first = !visited.has(s.id); visited.add(s.id); save(); state.path = null; draw_route();
+  $('stamp_no').innerHTML = `第 ${eaten()} 家<br>吃過了`; $('a_name').textContent = s.name; $('a_dish').textContent = `招牌：${s.dish}`; $('a_addr').textContent = s.address;
   $('a_src').textContent = s.coord.startsWith('推估') ? '店家位置是照門牌推估的，可能差幾間。' : '位置照 Overture 地點資料。';
   $('arrive').hidden = false; me.v = 0; state.auto = false; $('b_auto').classList.remove('on');
   if (first) { pins[i].material.map = pin_texture(order_of(i), s.name, true); pins[i].material.needsUpdate = true; }
   make_lists();
 }
-$('a_next').onclick = () => { $('arrive').hidden = true; const n = next_target(); aim(n ?? 'home'); };
+$('a_next').onclick = () => { $('arrive').hidden = true; aim(next_target()); };
 
 // ---- 路牌：經過地標時降下 ----
 function sign(name, en) { const g = $('sign'); g.children[0].textContent = name; g.children[1].textContent = en; g.classList.add('show'); clearTimeout(sign.t); sign.t = setTimeout(() => g.classList.remove('show'), 4500); }
@@ -232,15 +237,14 @@ function sign(name, en) { const g = $('sign'); g.children[0].textContent = name;
 // ---- 出發 ----
 function start() {
   let at;
-  if (picked === 'home') { const h = w.landmarks.find((m) => m.name === '老家'); at = [h.x, h.y]; } else { const s = w.landmarks.find((m) => m.name === '臺鐵彰化車站'); at = [s.x, s.y]; }
+  let from = -1;
+  if (picked === 'shop') { from = Math.floor(Math.random() * w.shops.length); at = w.shops[from].door ?? [w.shops[from].x, w.shops[from].y]; } else { const s = w.landmarks.find((m) => m.name === '臺鐵彰化車站'); at = [s.x, s.y]; }
   const near = nav.nearest(at[0], at[1], 200, (e) => !['footway', 'path', 'steps'].includes(e.k)); const e = nav.edges[near.edge]; const p = e.pts[near.i]; const q = e.pts[near.i + 1];
   me.x = p[0] + (q[0] - p[0]) * near.t; me.y = p[1] + (q[1] - p[1]) * near.t; me.yaw = atan2(q[1] - p[1], q[0] - p[0]); me.v = 0;
-  let target = next_target();
-  if (picked === 'home' && target !== null) { let best = 1e9; w.shops.forEach((s, i) => { if (!visited.has(s.id)) { const d = hypot(s.x - me.x, s.y - me.y); if (d < best) { best = d; target = i; } } }); }
-  aim(target ?? 'home');
+  aim(next_target(from));
   if (state.path && state.path.length > 2) { const f = follow(state.path, me.x, me.y); me.yaw = f.heading; }
   $('start').hidden = true; $('hud').hidden = false; state.riding = true; state.cam = null;
-  sign(picked === 'home' ? '老家' : '彰化車站', picked === 'home' ? 'Home' : 'Changhua Station');
+  if (from >= 0) sign(w.shops[from].name, w.shops[from].dish); else sign('彰化車站', 'Changhua Station');
 }
 $('go').onclick = start;
 
@@ -331,10 +335,9 @@ function frame(now) {
       const g = state.goal; const d = hypot(g.x - me.x, g.y - me.y);
       const rel = wrap(atan2(g.y - me.y, g.x - me.x) - me.yaw); const turnto = wrap(f.heading - me.yaw);
       $('arrow').style.transform = `rotate(${-turnto}rad)`;
-      $('next_note').textContent = state.target === 'home' ? `還有 ${Math.round(f.left)} 公尺` : `${g.dish}｜還有 ${f.left > 1000 ? (f.left / 1000).toFixed(1) + ' 公里' : Math.round(f.left / 10) * 10 + ' 公尺'}`;
+      $('next_note').textContent = `${g.dish}｜還有 ${f.left > 1000 ? (f.left / 1000).toFixed(1) + ' 公里' : Math.round(f.left / 10) * 10 + ' 公尺'}`;
       if (f.off > 22 && now - state.reroute > 2500) { state.reroute = now; aim(state.target); }
-      if (d < 8 && state.target !== 'home') arrive(state.target);
-      else if (d < 10 && state.target === 'home') { sign('到家了', `${(me.dist / 1000).toFixed(1)} km`); state.path = null; draw_route(); $('next_name').textContent = '到家了'; $('next_note').textContent = '20 家都逛完了'; }
+      if (d < 8) arrive(state.target);
       void rel;
     }
     for (const p of pins) { const s = w.shops[p.userData.i]; const d = hypot(s.x - me.x, s.y - me.y); p.visible = d > 14; const sc = clamp(d / 60, 1, 5); p.scale.set(7.2 * sc, 8.4 * sc, 1); }

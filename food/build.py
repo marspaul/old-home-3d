@@ -9,7 +9,7 @@
 - world.json  路網（給導航和小地圖）、店家、地標、導覽路線、高度圖、樹的位置
 - blocked.bin 每 1 公尺一格的碰撞格（房子、水），gzip 壓過
 
-座標：老家牆角為原點，x 往東、y 往北、z 往上（公尺）。glTF 是 Y 朝上，所以寫檔時 (x, z, -y)。
+座標：臺鐵彰化車站為原點，x 往東、y 往北、z 往上（公尺）。glTF 是 Y 朝上，所以寫檔時 (x, z, -y)。
 """
 import gzip
 import hashlib
@@ -34,7 +34,7 @@ sys.path.insert(0, HERE)
 import textures  # noqa: E402
 
 OUT = os.path.join(HERE, '..', 'food_web', 'public', 'world')
-LAT0, LON0 = 24.0838126 - 1.6 / 110750, 120.5486522 + 20.6 / (111320 * math.cos(math.radians(24.0838126)))   # 老家牆角，跟 data/fetch_region.py 一樣
+LAT0, LON0 = 24.0816303, 120.5385715   # 臺鐵彰化車站
 KX, KY = 111320 * math.cos(math.radians(LAT0)), 110750
 t0 = time.time()
 log = lambda *a: print(f'{time.time() - t0:6.1f}s', *a, flush=True)
@@ -204,7 +204,7 @@ class Scene:
             prim = {'attributes': attrs, 'indices': accessor(i.ravel(), 'SCALAR', 5125, 34963), 'material': mat_ix[mat]}
             meshes.append({'name': f'{mat}_{ti}_{tj}', 'primitives': [prim]})
             nodes.append({'name': f'{mat}_{ti}_{tj}', 'mesh': len(meshes) - 1})
-        gl = {'asset': {'version': '2.0', 'generator': 'old-home-3d food/build.py'}, 'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes,
+        gl = {'asset': {'version': '2.0', 'generator': 'food/build.py'}, 'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes,
               'materials': materials, 'textures': textures_, 'images': images,
               'samplers': [{'magFilter': 9729, 'minFilter': 9987, 'wrapS': 10497, 'wrapT': 10497}, {'magFilter': 9729, 'minFilter': 9987, 'wrapS': 33071, 'wrapT': 33071}],
               'accessors': acc, 'bufferViews': views, 'buffers': [{'byteLength': len(bin_)}]}
@@ -1017,30 +1017,30 @@ def path_between(nd, ed, a, b, tree=None):
     return out
 
 
-def tour(nd, ed, shops, start, end):
-    """導覽路線：從車站出發逛完所有店再回老家，最近鄰居加 2-opt。"""
-    stops = [start] + [s['node'] for s in shops] + [end]
+def tour(nd, ed, shops, start):
+    """建議的逛店順序：從車站出發逛完所有店（不用回到起點），最近鄰居加 2-opt。"""
+    stops = [start] + [s['node'] for s in shops]
     D = {}
     P = {}
     for v in set(stops):
         D[v], P[v] = dijkstra(nd, ed, v)
     n = len(stops)
     cost = lambda a, b: D[stops[a]].get(stops[b], 1e9)
-    order = [0]; left = set(range(1, n - 1))
+    order = [0]; left = set(range(1, n))
     while left:
         j = min(left, key=lambda j: cost(order[-1], j)); order.append(j); left.remove(j)
-    order.append(n - 1)
     better = True
     while better:
         better = False
-        for i in range(1, n - 2):
-            for j in range(i + 1, n - 1):
-                a, b, c, d = order[i - 1], order[i], order[j], order[j + 1]
-                if cost(a, c) + cost(b, d) < cost(a, b) + cost(c, d) - .5:
+        for i in range(1, n - 1):
+            for j in range(i + 1, n):
+                a, b, c = order[i - 1], order[i], order[j]
+                d = order[j + 1] if j + 1 < n else None     # 最後一站後面沒有路
+                if cost(a, c) + (cost(b, d) if d is not None else 0) < cost(a, b) + (cost(c, d) if d is not None else 0) - .5:
                     order[i:j + 1] = order[i:j + 1][::-1]; better = True
     total = sum(cost(order[i], order[i + 1]) for i in range(n - 1))
     legs = [path_between(nd, ed, stops[order[i]], stops[order[i + 1]], (D[stops[order[i]]], P[stops[order[i]]])) for i in range(n - 1)]
-    return [o - 1 for o in order[1:-1]], total, [[round(c, 1) for q in leg for c in q] for leg in legs]
+    return [o - 1 for o in order[1:]], total, [[round(c, 1) for q in leg for c in q] for leg in legs]
 
 
 def trees(g, urban, polys_tree, polys, data, edges):
@@ -1177,8 +1177,8 @@ def main():
     urban = build_ground(sc, g, polys, data)
     nd, ed = nav_graph(edges, nodes, polys)
     shops, marks = place_shops(meta['shops'], nd, ed, fronts, polys, sc, g, meta['landmarks'])
-    station = next(m for m in marks if m['name'] == '臺鐵彰化車站'); home = next(m for m in marks if m['name'] == '老家')
-    order, total, legs = tour(nd, ed, shops, station['node'], home['node'])
+    station = next(m for m in marks if m['name'] == '臺鐵彰化車站')
+    order, total, legs = tour(nd, ed, shops, station['node'])
     log('導覽', [shops[i]['name'] for i in order], round(total), '公尺')
     tr = trees(g, urban, STRtree(polys), polys, data, edges)
     pr = props(g, fronts, edges, STRtree(polys))

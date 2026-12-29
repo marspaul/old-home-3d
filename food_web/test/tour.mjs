@@ -1,4 +1,4 @@
-// 用自動騎從彰化車站照導覽順序逛完 20 家再回老家，檢查每一站都騎得到、不會卡住。node test/tour.mjs
+// 用自動騎從彰化車站照建議順序逛完 20 家，檢查每一站都騎得到、不會卡住。node test/tour.mjs
 import fs from 'fs'; import zlib from 'zlib'; import path from 'path'; import url from 'url';
 import { create_blocked, create_ground, create_nav, follow } from '../src/nav.js';
 import { autopilot, step } from '../src/ride.js';
@@ -12,7 +12,7 @@ const hit = (x, y) => poles.some((p) => Math.abs(p[1] - x) < 0.5 && Math.abs(p[2
 const st = w.landmarks.find((m) => m.name === '臺鐵彰化車站');
 const near = nav.nearest(st.x, st.y, 200, (e) => !['footway', 'path', 'steps'].includes(e.k)); const e = nav.edges[near.edge];
 const me = { x: e.pts[near.i][0], y: e.pts[near.i][1], z: 0, yaw: 0, v: 0, steer: 0, lean: 0, pitch: 0, dist: 0 };
-const goals = [...w.tour.map((i) => w.shops[i]), w.landmarks.find((m) => m.name === '老家')];
+const goals = w.tour.map((i) => w.shops[i]);
 let t = 0; let fails = 0;
 for (const g of goals) {
   let p = nav.route(me.x, me.y, g.x, g.y, g.node, (x, y) => !blocked(x, y)); let hint = 0; me.yaw = follow(p, me.x, me.y).heading;
